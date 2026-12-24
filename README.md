@@ -37,6 +37,15 @@ python3 -m http.server 8000
 
 调休数据目前收录 2026、2027 两年；2028 年的安排预计 2027 年 11 月由国务院办公厅发布后再补。页面底部的来源说明与覆盖年份会随调休数据自动更新。
 
+## 部署
+
+仓库自带 [`.github/workflows/pages.yml`](.github/workflows/pages.yml)，推送到 `main` 即自动部署到 GitHub Pages：
+
+1. 仓库设置 → **Pages** → Build and deployment → Source 选 **GitHub Actions**
+2. 之后每次推送 `main` 自动发布，访问 <https://tizerdev.github.io/holiday-calendar/>
+
+工作流会在发布前把 `节日万年历.html` 复制为 `index.html`，仓库本身仍保持单文件结构。
+
 ## 开发
 
 项目是单文件应用，`节日万年历.html` 即全部源码（HTML + CSS + JS 内联，约 40KB）。

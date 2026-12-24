@@ -9,6 +9,7 @@
 - `节日万年历.html` — 应用的唯一源文件，内含全部 HTML / CSS / JavaScript（约 150 行，压缩风格）
 - `check.mjs` — Node 数据校验脚本，断言节假日、调休、复活节、按月节日（唯一的自动化测试）
 - `README.md` — 项目说明（功能、数据来源、使用与开发）
+- `.github/workflows/pages.yml` — 推送到 `main` 自动发布到 GitHub Pages（发布前把 HTML 复制为 `index.html`）
 - `AGENTS.md` — 本文件，AI 代理的项目定义
 
 没有 `package.json`、没有构建步骤、没有测试框架、没有 CI、没有 git remote。
