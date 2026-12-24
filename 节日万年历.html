@@ -57,6 +57,9 @@ progress{width:100%;height:8px;accent-color:#2f9bff}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.card{padding:12px}.day{height:66px}.day small{font-size:10px}select{font-size:20px}}
 [hidden]{display:none!important}
+#zodiac{position:relative;overflow:hidden;background:none}
+#stars{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#zodiac>h2,#zodiac>.tabs,#zodiac>#zbody,#zodiac>.note{position:relative;z-index:1}
 .views{display:inline-flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:16px}.views button{padding:7px 26px;border-radius:10px;color:var(--mute);font-weight:700;transition:color .18s,background .18s}.views [aria-pressed=true]{background:#1f6fe0;color:#fff}
 html.tw::view-transition-old(root){animation:none;z-index:1;mix-blend-mode:normal}
 html.tw::view-transition-new(root){animation:tw-in .45s cubic-bezier(.22,1,.36,1);z-index:2;mix-blend-mode:normal}
@@ -70,7 +73,7 @@ html.tw::view-transition-new(root){animation:tw-in .45s cubic-bezier(.22,1,.36,1
 <p class="bar note" style="justify-content:space-between"><span id="pt"></span><b id="pc"></b></p><progress id="pg" max="1" aria-label="年度进度"></progress></section>
 <aside><div class="card hero" id="detail" aria-live="polite"></div><div class="card" id="count"></div><div class="card" id="star"></div>
 <div class="card"><div class="tabs" role="tablist"><button role="tab" data-tab="m">本月节日 · 节气</button><button role="tab" data-tab="u">即将到来</button></div><div id="list"></div></div></aside></div>
-<section class="card" id="zodiac" hidden><h2>星座</h2><div class="tabs" id="ztabs"></div><div id="zbody" aria-live="polite"></div><p class="note">星座内容仅供娱乐。</p></section>
+<section class="card" id="zodiac" hidden><canvas id="stars" aria-hidden="true"></canvas><h2>星座</h2><div class="tabs" id="ztabs"></div><div id="zbody" aria-live="polite"></div><p class="note">星座内容仅供娱乐。</p></section>
 <p class="note" id="hnote"></p>
 <p class="note" id="src"></p>
 <p class="note" id="lwarn" hidden>⚠️ 农历/节气库（lunar-javascript）未能加载，目前仅显示公历与节日；联网后刷新即可恢复。</p>
@@ -150,7 +153,7 @@ $('prev').onclick=()=>step(-1);$('nx').onclick=()=>step(1);$('now').onclick=()=>
 const setTheme=v=>{document.documentElement.dataset.theme=v;$('theme').textContent=v=='dark'?'☾':'☀';const m=document.querySelector('meta[name=theme-color]');if(m)m.content=v=='dark'?'#070c18':'#eef2f9'};
 let th;try{th=localStorage.getItem('theme')}catch(e){}
 setTheme(th=='light'?'light':'dark');
-const applyTheme=v=>{setTheme(v);try{localStorage.setItem('theme',v)}catch(e){}};
+const applyTheme=v=>{setTheme(v);try{localStorage.setItem('theme',v)}catch(e){}starTheme()};
 const reduceMotion=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
 $('theme').onclick=e=>{const v=document.documentElement.dataset.theme=='dark'?'light':'dark';
 if(!document.startViewTransition||reduceMotion()){applyTheme(v);return}
@@ -177,7 +180,17 @@ if(zt=='p'){const[n,t]=match(za,zb);h=`<p><select id="za" aria-label="第一个�
 $('zbody').innerHTML=h}
 $('zodiac').onclick=e=>{const b=e.target.closest('[data-zt],[data-zi]');if(!b)return;if(b.dataset.zt)zt=b.dataset.zt;else zi=+b.dataset.zi;renderZ()};
 $('zodiac').onchange=e=>{const{id,value}=e.target;if(id=='zd'&&value)zd=value;if(id=='za')za=+value;if(id=='zb')zb=+value;renderZ()};
-$('views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const cal=b.dataset.view=='cal';document.querySelector('.wrap').hidden=!cal;$('hnote').hidden=$('src').hidden=!cal;$('zodiac').hidden=cal;for(const x of $('views').children)x.setAttribute('aria-pressed',x==b)};
+// 星图背景：只在星座页运行（切换即停），「减弱动态效果」时只画静态一帧
+const starC=$('stars'),sx=starC&&starC.getContext?starC.getContext('2d'):null,mrm=matchMedia('(prefers-reduced-motion: reduce)');
+let sw=0,sh=0,sts=[],sraf=0,scol='#f1f5fd',srm=false,stime=0;
+const starFit=()=>{const r=starC.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);sw=r.width;sh=r.height;starC.width=sw*d;starC.height=sh*d;sx.setTransform(d,0,0,d,0,0);scol=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()||scol;sts=Array.from({length:Math.max(36,Math.round(sw*sh/5200))},()=>({x:Math.random()*sw,y:Math.random()*sh,r:Math.random()*1.3+.3,v:(Math.random()-.5)*3,s:Math.random()*6.3}))};
+const starPaint=t=>{sx.clearRect(0,0,sw,sh);for(const q of sts){q.x+=q.v/60;if(q.x<-4)q.x=sw+4;if(q.x>sw+4)q.x=-4;sx.globalAlpha=(srm?.45:.32+.28*Math.sin(t/900+q.s))*(q.r>1.1?1:.7);sx.fillStyle=scol;sx.beginPath();sx.arc(q.x,q.y,q.r,0,6.3);sx.fill()}sx.globalAlpha=1};
+const starLoop=t=>{stime=t;starPaint(t);sraf=requestAnimationFrame(starLoop)};
+const starOn=()=>{if(!sx||sraf)return;srm=mrm.matches;starFit();if(srm)starPaint(0);else sraf=requestAnimationFrame(starLoop)};
+const starOff=()=>{cancelAnimationFrame(sraf);sraf=0};
+const starTheme=()=>{if(!sx)return;scol=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()||scol;if(!$('zodiac').hidden)starPaint(stime)};
+addEventListener('resize',()=>{if(sx&&!$('zodiac').hidden){starFit();starPaint(stime)}});
+$('views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const cal=b.dataset.view=='cal';document.querySelector('.wrap').hidden=!cal;$('hnote').hidden=$('src').hidden=!cal;$('zodiac').hidden=cal;if(cal)starOff();else starOn();for(const x of $('views').children)x.setAttribute('aria-pressed',x==b)};
 renderZ();
 render();
 </script></body></html>

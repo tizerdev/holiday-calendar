@@ -121,6 +121,12 @@ function makeSandbox(seed = {}) {
       removeItem: k => store.delete(k)
     },
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+    addEventListener() {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    getComputedStyle: () => ({ getPropertyValue: () => '#f1f5fd' }),
+    devicePixelRatio: 1,
     __els: els,
     __ls: store,
     setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
@@ -472,6 +478,17 @@ ok(/<meta property="og:title" content="[^"]+"/.test(html), '应有 og:title');
 ok(/<meta property="og:description" content="[^"]+"/.test(html), '应有 og:description');
 ok(/<meta name="theme-color" content="#[0-9a-f]{6}"/.test(html), '应有 theme-color');
 ok(appSrc.includes("e.key=='ArrowLeft'") && appSrc.includes("e.key=='ArrowRight'"), '应支持方向键翻月');
+
+// ================= 12. 星座页星图 =================
+section('12. 星座页星图');
+ok(html.includes('<canvas id="stars"'), '星座页应有星图画布');
+ok(html.indexOf('id="stars"') > html.indexOf('id="zodiac"'), '星图画布应位于星座页内');
+ok(html.includes('#stars{position:absolute') && html.includes('pointer-events:none'), '星图画布应绝对定位且不拦截点击');
+ok(appSrc.includes('starOn()') && appSrc.includes('starOff()'), '星图应随视图切换启停');
+ok(appSrc.includes('cancelAnimationFrame(sraf)'), '切走时必须取消动画帧');
+ok(appSrc.includes('prefers-reduced-motion: reduce'), '星图应尊重「减弱动态效果」');
+ok(appSrc.includes("if(srm)starPaint(0);else"), '减弱动效时应只画静态一帧');
+ok(appSrc.includes('getComputedStyle') && appSrc.includes('--ink'), '星点颜色应跟随主题的 --ink');
 
 // ================= 输出 =================
 console.log('');
