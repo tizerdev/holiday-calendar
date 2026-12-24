@@ -41,7 +41,7 @@ h2{font-size:17px;margin:0 0 6px}
 .tabs button{padding:4px 2px;margin-right:18px;color:var(--mute);font-weight:700}.tabs [aria-selected=true]{color:var(--ink);border-bottom:2px solid var(--hi)}
 #list{height:310px;overflow:hidden auto;margin-top:8px;padding-right:10px;margin-right:-8px}
 progress{width:100%;height:8px;accent-color:#2f9bff}
-.note{color:var(--mute);font-size:12px}
+.note{color:var(--mute);font-size:12px}.note a{color:var(--hi);text-decoration:none}.note a:hover{text-decoration:underline}
 @media(min-width:901px){.wrap{align-items:stretch}.wrap>section{display:flex;flex-direction:column}.wrap>section .grid{flex:1;grid-template-rows:auto;grid-auto-rows:1fr}.wrap>section .day{height:auto;min-height:82px;justify-content:center}}
 .day.sel small{color:#fff!important}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
@@ -58,7 +58,8 @@ progress{width:100%;height:8px;accent-color:#2f9bff}
 <aside><div class="card hero" id="detail" aria-live="polite"></div><div class="card" id="count"></div><div class="card" id="star"></div>
 <div class="card"><div class="tabs" role="tablist"><button role="tab" data-tab="m">本月节日</button><button role="tab" data-tab="u">即将到来</button></div><div id="list"></div></div></aside></div>
 <section class="card" id="zodiac" hidden><h2>星座</h2><div class="tabs" id="ztabs"></div><div id="zbody" aria-live="polite"></div><p class="note">星座内容仅供娱乐。</p></section>
-<p class="note" id="hnote">“休”“班”为中国大陆放假调休安排，目前收录 2026 和 2027 年。</p>
+<p class="note" id="hnote"></p>
+<p class="note" id="src"></p>
 <p class="note" id="lwarn" hidden>⚠️ 农历/节气库（lunar-javascript）未能加载，目前仅显示公历与节日；联网后刷新即可恢复。</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lunar-javascript@1.6.12/lunar.js"></script>
@@ -76,6 +77,11 @@ for(const yy of[y,y+1])for(const[t,n]of fed(yy)){if(yy==y)put(t,n,'联邦假日'
 [[D(y,2,14),'情人节'],[D(y,3,17),'圣帕特里克节'],[easter(y),'复活节'],[nth(y,5,0,2),'母亲节'],[nth(y,6,0,3),'父亲节'],[D(y,10,31),'万圣节'],[add(nth(y,11,4,4),1),'黑色星期五'],[D(y,12,24),'平安夜']].forEach(([t,n])=>put(t,n,'民间节日'));return cache[y]=m}
 const off={},work={};
 [['2026-01-01',3,'01-04'],['2026-02-15',9,'02-14 02-28'],['2026-04-04',3],['2026-05-01',5,'05-09'],['2026-06-19',3],['2026-09-25',3],['2026-10-01',7,'09-20 10-10'],['2027-01-01',3],['2027-02-05',9,'01-31 02-14'],['2027-04-03',3],['2027-05-01',5,'05-08'],['2027-06-09',1],['2027-09-15',1],['2027-10-01',7,'09-26 10-09']].forEach(([s,len,w])=>{const st=new Date(s),ws=w?w.split(' ').map(x=>s.slice(0,5)+x):[],p={st,len,ws};for(let i=0;i<len;i++)off[key(add(st,i))]=p;ws.forEach(k=>work[k]=1)});
+const offYears=[...new Set(Object.keys(off).map(k=>+k.slice(0,4)))].sort((a,b)=>a-b);
+const offSrc={2026:['国办发明电〔2025〕7号','https://www.gov.cn/gongbao/2025/issue_12406/202511/content_7048922.html'],2027:['国办发明电〔2026〕10号','https://www.gov.cn/zhengce/content/202611/content_7085101.htm']};
+const yrTxt=offYears.length>1?offYears.slice(0,-1).join('、')+' 和 '+offYears[offYears.length-1]:offYears[0];
+$('hnote').innerHTML=`“休”“班”为中国大陆放假调休安排，目前收录 ${yrTxt} 年。`;
+$('src').innerHTML=`数据来源：${offYears.map(y=>offSrc[y]?`${y} 年 <a href="${offSrc[y][1]}" target="_blank" rel="noopener">${offSrc[y][0]}</a>`:`${y} 年（来源待补充）`).join('、')}；美国联邦假日及周末顺延补休依据 <a href="https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/" target="_blank" rel="noopener">美国联邦人事管理局（OPM）联邦假日清单</a>；农历与节气由 lunar-javascript 换算。`;
 const lunOk=()=>{try{return!!Solar.fromYmd(2000,1,1).getLunar()}catch(e){return false}},lun=t=>{try{return Solar.fromYmd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()).getLunar()}catch(e){return null}};
 function info(t){const l=lun(t),ev=[],cn=n=>ev.push({n,c:'cn',note:'中国节日'}),lk=l?l.getMonth()+'-'+l.getDay():'',jq=l?l.getJieQi():'';
 if(lunarCN[lk])cn(lunarCN[lk]);const nl=lun(add(t,1));if(nl&&nl.getMonth()==1&&nl.getDay()==1)cn('除夕');
@@ -146,7 +152,7 @@ if(zt=='p'){const[n,t]=match(za,zb);h=`<p><select id="za" aria-label="第一个�
 $('zbody').innerHTML=h}
 $('zodiac').onclick=e=>{const b=e.target.closest('[data-zt],[data-zi]');if(!b)return;if(b.dataset.zt)zt=b.dataset.zt;else zi=+b.dataset.zi;renderZ()};
 $('zodiac').onchange=e=>{const{id,value}=e.target;if(id=='zd'&&value)zd=value;if(id=='za')za=+value;if(id=='zb')zb=+value;renderZ()};
-$('views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const cal=b.dataset.view=='cal';document.querySelector('.wrap').hidden=!cal;$('hnote').hidden=!cal;$('zodiac').hidden=cal;for(const x of $('views').children)x.setAttribute('aria-pressed',x==b)};
+$('views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b)return;const cal=b.dataset.view=='cal';document.querySelector('.wrap').hidden=!cal;$('hnote').hidden=$('src').hidden=!cal;$('zodiac').hidden=cal;for(const x of $('views').children)x.setAttribute('aria-pressed',x==b)};
 renderZ();
 render();
 </script></body></html>

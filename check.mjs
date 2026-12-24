@@ -121,6 +121,7 @@ function makeSandbox() {
       removeItem: k => store.delete(k)
     },
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+    __els: els,
     setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
   };
 }
@@ -354,6 +355,23 @@ for (const y of [2026, 2027]) {
   eq(all.length, 24, `${y} 年应有 24 个节气`);
   eq(all.map(x => x[1]), JIEQI, `${y} 年 24 个节气名称与顺序`);
 }
+
+// ================= 5. 来源说明与覆盖年份 =================
+section('5. 来源说明与覆盖年份');
+const note = ctx.__els.get('hnote').innerHTML;
+const src = ctx.__els.get('src').innerHTML;
+const covYears = [...new Set(Object.keys(api.off).map(k => +k.slice(0, 4)))].sort((a, b) => a - b);
+eq(covYears, [2026, 2027], '调休数据覆盖年份');
+ok(/目前收录\s*2026\s*和\s*2027\s*年/.test(note), `备注应动态显示覆盖年份，实际: ${note}`);
+for (const y of covYears) ok(src.includes(`${y} 年`), `来源说明应包含 ${y} 年`);
+ok(covYears.every(y => note.includes(String(y))), '备注应列出全部覆盖年份');
+ok(src.includes('国办发明电〔2025〕7号') && src.includes('国办发明电〔2026〕10号'), '来源说明应包含国办文号');
+ok(src.includes('gov.cn'), '来源说明应包含中国政府网链接');
+ok(src.includes('opm.gov'), '来源说明应包含 OPM 联邦假日来源');
+const links = [...src.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+eq(links.length, 3, '来源说明应有 3 个链接（2026 通知、2027 通知、OPM）');
+ok(links.every(u => u.startsWith('https://')), '来源链接应全部使用 https');
+ok(links.filter(u => u.includes('gov.cn')).length === 2, '两个国办通知链接应指向 gov.cn');
 
 // ================= 输出 =================
 console.log('');
