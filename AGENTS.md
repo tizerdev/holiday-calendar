@@ -24,7 +24,7 @@
 - `lunar-javascript@1.6.12` — https://cdn.jsdelivr.net/npm/lunar-javascript@1.6.12/lunar.js（农历/节气换算，核心依赖）
 - `Noto Serif SC` — Google Fonts（仅标题字形，缺失不影响功能）
 
-离线环境下农历与节气会失效，改动时不要假设它可用。
+离线环境（或 CDN 被拦截）下 `lunar-javascript` 加载失败时，页面降级为「仅公历 + 节日」并显示顶部警告条（`#lwarn`），农历、节气、除夕不会出现。`lun()` 返回 `null` 而非抛错，所有取农历的地方都要判空。
 
 ## Code style
 
@@ -54,6 +54,7 @@
 - 三个节日筛选复选框切换后，月历与列表同步更新
 - 深色 / 浅色主题切换与全屏按钮正常
 - 「✨ 星座」页：概览、查询（生日选择）、配对（契合度）三个标签页正常
+- 拦截 CDN 脚本后刷新：不白屏，日历、公历节日、调休「休/班」标记、倒计时均正常，警告条可见，console 无报错
 
 ## PR & commit conventions
 

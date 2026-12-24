@@ -59,6 +59,7 @@ progress{width:100%;height:8px;accent-color:#2f9bff}
 <div class="card"><div class="tabs" role="tablist"><button role="tab" data-tab="m">本月节日</button><button role="tab" data-tab="u">即将到来</button></div><div id="list"></div></div></aside></div>
 <section class="card" id="zodiac" hidden><h2>星座</h2><div class="tabs" id="ztabs"></div><div id="zbody" aria-live="polite"></div><p class="note">星座内容仅供娱乐。</p></section>
 <p class="note" id="hnote">“休”“班”为中国大陆放假调休安排，目前收录 2026 和 2027 年。</p>
+<p class="note" id="lwarn" hidden>⚠️ 农历/节气库（lunar-javascript）未能加载，目前仅显示公历与节日；联网后刷新即可恢复。</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lunar-javascript@1.6.12/lunar.js"></script>
 <script>
@@ -75,9 +76,9 @@ for(const yy of[y,y+1])for(const[t,n]of fed(yy)){if(yy==y)put(t,n,'联邦假日'
 [[D(y,2,14),'情人节'],[D(y,3,17),'圣帕特里克节'],[easter(y),'复活节'],[nth(y,5,0,2),'母亲节'],[nth(y,6,0,3),'父亲节'],[D(y,10,31),'万圣节'],[add(nth(y,11,4,4),1),'黑色星期五'],[D(y,12,24),'平安夜']].forEach(([t,n])=>put(t,n,'民间节日'));return cache[y]=m}
 const off={},work={};
 [['2026-01-01',3,'01-04'],['2026-02-15',9,'02-14 02-28'],['2026-04-04',3],['2026-05-01',5,'05-09'],['2026-06-19',3],['2026-09-25',3],['2026-10-01',7,'09-20 10-10'],['2027-01-01',3],['2027-02-05',9,'01-31 02-14'],['2027-04-03',3],['2027-05-01',5,'05-08'],['2027-06-09',1],['2027-09-15',1],['2027-10-01',7,'09-26 10-09']].forEach(([s,len,w])=>{const st=new Date(s),ws=w?w.split(' ').map(x=>s.slice(0,5)+x):[],p={st,len,ws};for(let i=0;i<len;i++)off[key(add(st,i))]=p;ws.forEach(k=>work[k]=1)});
-const lun=t=>Solar.fromYmd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()).getLunar();
-function info(t){const l=lun(t),ev=[],cn=n=>ev.push({n,c:'cn',note:'中国节日'}),lk=l.getMonth()+'-'+l.getDay(),jq=l.getJieQi();
-if(lunarCN[lk])cn(lunarCN[lk]);const nl=lun(add(t,1));if(nl.getMonth()==1&&nl.getDay()==1)cn('除夕');
+const lunOk=()=>{try{return!!Solar.fromYmd(2000,1,1).getLunar()}catch(e){return false}},lun=t=>{try{return Solar.fromYmd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()).getLunar()}catch(e){return null}};
+function info(t){const l=lun(t),ev=[],cn=n=>ev.push({n,c:'cn',note:'中国节日'}),lk=l?l.getMonth()+'-'+l.getDay():'',jq=l?l.getJieQi():'';
+if(lunarCN[lk])cn(lunarCN[lk]);const nl=lun(add(t,1));if(nl&&nl.getMonth()==1&&nl.getDay()==1)cn('除夕');
 const s=solarCN[(t.getUTCMonth()+1)+'-'+t.getUTCDate()];if(s)cn(s);
 if(jq=='清明')cn('清明节');else if(jq)ev.push({n:jq,c:'jq',note:'节气'});
 ev.push(...(usYear(t.getUTCFullYear())[key(t)]||[]));
@@ -97,16 +98,17 @@ const signs=[[120,'水瓶座','♒','风','天王星','独立、创新、理性'
 const sign=t=>{const v=(t.getUTCMonth()+1)*100+t.getUTCDate();let i=11;signs.forEach((s,j)=>{if(v>=s[0])i=j});const[from,name,sym,el,star,trait]=signs[i],end=signs[(i+1)%12][0],f=x=>`${x/100|0}月${x%100}日`;return{name,sym:sym+'\uFE0E',el,star,trait,range:f(from)+'至'+f(end%100>1?end-1:end)}};
 const row=(e,big)=>{const d=days(e.t);return`<button class="row" data-k="${key(e.t)}">${big?`<span class="ico">${icon(e.n)}</span>`:''}<span><b class="${e.c}">${e.n}</b>${tags(e)}<small>${md(e.t)} ${wd(e.t)}</small>${rest(e)?`<small>${rest(e)}</small>`:''}</span><em>${d==0?'今天':d<0?'已过':big?`<b class="${e.c}">${d}</b> 天后`:d+'天后'}</em></button>`};
 function render(){
+$('lwarn').hidden=lunOk();
 $('filters').innerHTML=[['cn','中国节日'],['us','美国节日'],['jq','节气']].map(([c,t])=>`<label><input type="checkbox" data-f="${c}" ${show[c]?'checked':''} style="accent-color:var(--${c})"> ${t}</label>`).join('');
 $('ys').value=vy;$('ms').value=vm;
 const first=D(vy,vm,1),start=add(first,-((first.getUTCDay()+6)%7)),cells=Math.ceil(((first.getUTCDay()+6)%7+D(vy,vm+1,0).getUTCDate())/7)*7,mo=[];
 let h=[...'一二三四五六日'].map((x,i)=>`<span class="wk ${i>4?'we':''}">周${x}</span>`).join('');
 for(let i=0;i<cells;i++){const t=add(start,i),k=key(t),{l,ev}=day(t),out=t.getUTCMonth()+1!=vm,w=t.getUTCDay(),e=ev.find(x=>x.c!='jq')||ev[0];
 if(!out)mo.push(...ev.filter(x=>x.c!='jq'));
-h+=`<button class="day ${out?'out':''} ${w%6==0?'we':''} ${+t==+today?'today':''} ${+t==+sel?'sel':''}" data-k="${k}" aria-label="${md(t)} ${ev.map(x=>x.n).join(' ')}">${show.cn&&(off[k]||work[k])?`<i>${off[k]?'休':'班'}</i>`:''}<b>${t.getUTCDate()}</b><small class="${e?e.c:''}">${e?e.n+(ev.length>1?' +'+(ev.length-1):''):l.getDay()==1?l.getMonthInChinese()+'月':l.getDayInChinese()}</small></button>`}
+h+=`<button class="day ${out?'out':''} ${w%6==0?'we':''} ${+t==+today?'today':''} ${+t==+sel?'sel':''}" data-k="${k}" aria-label="${md(t)} ${ev.map(x=>x.n).join(' ')}">${show.cn&&(off[k]||work[k])?`<i>${off[k]?'休':'班'}</i>`:''}<b>${t.getUTCDate()}</b><small class="${e?e.c:''}">${e?e.n+(ev.length>1?' +'+(ev.length-1):''):l?(l.getDay()==1?l.getMonthInChinese()+'月':l.getDayInChinese()):''}</small></button>`}
 $('grid').innerHTML=h;
 const{l,ev}=day(sel),k=key(sel),d=days(sel);
-$('detail').innerHTML=`<div>${sel.getUTCFullYear()}年${sel.getUTCMonth()+1}月 <span class="tag">${d==0?'今天':d>0?d+'天后':-d+'天前'}</span></div><b>${sel.getUTCDate()}</b> 星期${WK[sel.getUTCDay()]}<div>农历${l.getMonthInChinese()}月${l.getDayInChinese()} · ${l.getYearInGanZhi()}${l.getYearShengXiao()}年 · ${sign(sel).name}</div>${ev.map(e=>`<div>✦ <strong>${e.n}</strong>${e.both?'（中美）':''} ${rest(e)}</div>`).join('')}${show.cn&&work[k]?'<div>调休上班日</div>':''}`;
+$('detail').innerHTML=`<div>${sel.getUTCFullYear()}年${sel.getUTCMonth()+1}月 <span class="tag">${d==0?'今天':d>0?d+'天后':-d+'天前'}</span></div><b>${sel.getUTCDate()}</b> 星期${WK[sel.getUTCDay()]}<div>${l?`农历${l.getMonthInChinese()}月${l.getDayInChinese()} · ${l.getYearInGanZhi()}${l.getYearShengXiao()}年`:'农历未加载（离线）'} · ${sign(sel).name}</div>${ev.map(e=>`<div>✦ <strong>${e.n}</strong>${e.both?'（中美）':''} ${rest(e)}</div>`).join('')}${show.cn&&work[k]?'<div>调休上班日</div>':''}`;
 const up=[];for(let i=0;i<420&&up.length<30;i++)up.push(...day(add(today,i)).ev.filter(e=>e.c!='jq'));
 const now=up.filter(e=>+e.t==+today),nx=[];for(const c of['cn','us']){const e=up.find(x=>x.t>today&&(x.c==c||c=='us'&&x.both));if(e&&!nx.includes(e))nx.push(e)}
 $('count').innerHTML=(now.length?`<h2>🎉 今天是${now.map(e=>e.n).join('、')}</h2>`:'<h2>节日倒计时</h2>')+nx.map(e=>row(e,1)).join('');
