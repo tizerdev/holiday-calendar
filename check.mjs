@@ -127,10 +127,13 @@ function makeSandbox(seed = {}) {
 }
 
 const lunarSrc = await loadLunar();
-const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun};';
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go};' +
+  '\n;globalThis.__yec=0;globalThis.__ye=globalThis.yearEv;globalThis.yearEv=(...a)=>{globalThis.__yec++;return globalThis.__ye.apply(globalThis,a)};';
 function loadApp(seed = {}) {                       // seed 用于模拟 localStorage 旧值
   const c = vm.createContext(makeSandbox(seed));
   vm.runInContext(lunarSrc, c, { filename: 'lunar.js' });
+  // 统计农历换算次数，用于缓存命中率断言
+  vm.runInContext('globalThis.__lc=0;globalThis.__of=globalThis.Solar.fromYmd;globalThis.Solar.fromYmd=function(){globalThis.__lc++;return globalThis.__of.apply(globalThis.Solar,arguments)};', c);
   vm.runInContext(appSrc + EXPORT, c, { filename: '节日万年历.html' });
   return c;
 }
@@ -417,6 +420,25 @@ eq(weirdCtx.__api.show.jq, true, 'null 值应被忽略');
 const partialCtx = loadApp({ show: JSON.stringify({ folk: false }) });
 eq(partialCtx.__api.show.folk, false, '显式存过 folk=false 的用户应保持关闭');
 eq(partialCtx.__api.show.us, true, '未提及的分类应保持默认开启');
+
+// ================= 8. 性能与缓存 =================
+section('8. 性能与缓存');
+const c0 = ctx.__lc;
+const y0 = ctx.__yec;
+api.render();
+eq(ctx.__lc - c0, 0, '重复渲染不应再触发农历换算（应命中缓存）');
+eq(ctx.__yec - y0, 0, '重复渲染不应重建事件列表（info 缓存命中）');
+ok(api.lun(api.D(2026, 5, 10)) === api.lun(api.D(2026, 5, 10)), '同一日期应复用同一个农历对象');
+const c1 = ctx.__lc;
+api.go(api.key(api.D(2028, 3, 1)));            // 2028-03 未被前面的节气断言预热，属冷缓存
+const delta = ctx.__lc - c1;
+ok(delta > 0 && delta <= 150, `换月应只换算新增日期（实际 ${delta} 次；无缓存时约 900 次）`);
+const t0 = Date.now();
+for (let i = 0; i < 10; i++) api.render();
+const ms = (Date.now() - t0) / 10;
+ok(ms < 30, `重复渲染平均应 < 30ms，实际 ${ms.toFixed(1)}ms`);
+ok(ms < 30 && delta <= 150, '性能目标：换月渲染 < 30ms');
+console.log(`   重复渲染 ${ms.toFixed(1)}ms · 换月新增农历换算 ${delta} 次 · 累计换算 ${ctx.__lc} 次`);
 
 // ================= 输出 =================
 console.log('');

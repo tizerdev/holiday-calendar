@@ -82,13 +82,17 @@ const offSrc={2026:['国办发明电〔2025〕7号','https://www.gov.cn/gongbao/
 const yrTxt=offYears.length>1?offYears.slice(0,-1).join('、')+' 和 '+offYears[offYears.length-1]:offYears[0];
 $('hnote').innerHTML=`“休”“班”为中国大陆放假调休安排，目前收录 ${yrTxt} 年。`;
 $('src').innerHTML=`数据来源：${offYears.map(y=>offSrc[y]?`${y} 年 <a href="${offSrc[y][1]}" target="_blank" rel="noopener">${offSrc[y][0]}</a>`:`${y} 年（来源待补充）`).join('、')}；美国联邦假日及周末顺延补休依据 <a href="https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/" target="_blank" rel="noopener">美国联邦人事管理局（OPM）联邦假日清单</a>；农历与节气由 lunar-javascript 换算。`;
-const lunOk=()=>{try{return!!Solar.fromYmd(2000,1,1).getLunar()}catch(e){return false}},lun=t=>{try{return Solar.fromYmd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()).getLunar()}catch(e){return null}};
-function info(t){const l=lun(t),ev=[],cn=n=>ev.push({n,c:'cn',note:'中国节日'}),lk=l?l.getMonth()+'-'+l.getDay():'',jq=l?l.getJieQi():'';
+const lunC=new Map(),infoC=new Map();
+const cap=(c,k,v)=>{if(c.size>=4000)c.delete(c.keys().next().value);c.set(k,v);return v};
+const lun=t=>{const k=key(t);let v=lunC.get(k);if(v===undefined){try{v=Solar.fromYmd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()).getLunar()}catch(e){v=null}cap(lunC,k,v)}return v};
+const lunOk=()=>!!lun(D(2000,1,1));
+function info(t){const k=key(t);let v=infoC.get(k);if(!v){const l=lun(t),ev=[],cn=n=>ev.push({n,c:'cn',note:'中国节日'}),lk=l?l.getMonth()+'-'+l.getDay():'',jq=l?l.getJieQi():'';
 if(lunarCN[lk])cn(lunarCN[lk]);const nl=lun(add(t,1));if(nl&&nl.getMonth()==1&&nl.getDay()==1)cn('除夕');
 const s=solarCN[(t.getUTCMonth()+1)+'-'+t.getUTCDate()];if(s)cn(s);
 if(jq=='清明')cn('清明节');else if(jq)ev.push({n:jq,c:'jq',note:'节气'});
 ev.push(...(yearEv(t.getUTCFullYear())[key(t)]||[]));
-return{l,ev:ev.filter(e=>show[e.c])}}
+v=cap(infoC,k,{l,ev})}
+return{l:v.l,ev:v.ev.filter(e=>show[e.c])}}
 const showAll={cn:true,us:true,jq:true,folk:true};
 let show={...showAll};
 try{const s=JSON.parse(localStorage.getItem('show'));if(s&&typeof s==='object')for(const k in showAll)if(typeof s[k]==='boolean')show[k]=s[k]}catch(e){}
