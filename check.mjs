@@ -1,0 +1,365 @@
+#!/usr/bin/env node
+// 节日万年历 · 数据校验脚本
+// 用法：node check.mjs
+//   LUNAR_JS=./lunar.js node check.mjs   指定本地农历库（离线可用）
+//
+// 思路：不复制业务逻辑，而是把 节日万年历.html 里的真实 JS 抽出来，用 DOM 桩件在
+//       Node 里跑起来，再对「节假日 / 调休 / 复活节 / 按月节日」做断言。
+// 依赖：lunar-javascript@1.6.12（优先本地缓存 → CDN 镜像 → curl 兜底）
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const APP = path.join(HERE, '节日万年历.html');
+const VERSION = '1.6.12';
+const MIRRORS = [
+  `https://cdn.jsdelivr.net/npm/lunar-javascript@${VERSION}/lunar.js`,
+  `https://unpkg.com/lunar-javascript@${VERSION}/lunar.js`,
+  `https://registry.npmmirror.com/lunar-javascript/${VERSION}/files/lunar.js`
+];
+const CACHE = path.join(os.tmpdir(), `lunar-javascript-${VERSION}.js`);
+
+// ---------- 断言工具 ----------
+let pass = 0;
+const fails = [];
+const eq = (actual, expected, msg) => {
+  const a = JSON.stringify(actual), e = JSON.stringify(expected);
+  if (a === e) pass++; else fails.push(`${msg}\n      期望: ${e}\n      实际: ${a}`);
+};
+const ok = (cond, msg) => { if (cond) pass++; else fails.push(msg); };
+const section = t => console.log(`\n\u25b8 ${t}`);
+
+// ---------- 独立实现（交叉校验用，不复用应用代码） ----------
+const D = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+const K = t => t.toISOString().slice(0, 10);
+const addDays = (t, n) => new Date(+t + n * 864e5);
+const dow = t => t.getUTCDay();                        // 0=周日
+const nthWd = (y, m, w, n) => D(y, m, 1 + ((w - dow(D(y, m, 1)) + 7) % 7) + 7 * (n - 1));
+const lastWd = (y, m, w) => { const last = D(y, m + 1, 0); return addDays(last, -((dow(last) - w + 7) % 7)); };
+const easterRef = y => {                                // 独立实现的复活节算法
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4,
+        f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+        i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+        n = h + l - 7 * m + 114;
+  return D(y, Math.floor(n / 31), (n % 31) + 1);
+};
+const FED_REF = y => [                                  // 联邦假日（规则化定位）
+  [D(y, 1, 1), '元旦'], [nthWd(y, 1, 1, 3), '马丁·路德·金日'], [nthWd(y, 2, 1, 3), '总统日'],
+  [lastWd(y, 5, 1), '阵亡将士纪念日'], [D(y, 6, 19), '六月节'], [D(y, 7, 4), '独立日'],
+  [nthWd(y, 9, 1, 1), '美国劳动节'], [nthWd(y, 10, 1, 2), '哥伦布日'], [D(y, 11, 11), '退伍军人节'],
+  [nthWd(y, 11, 4, 4), '感恩节'], [D(y, 12, 25), '圣诞节']
+];
+const CIVIL_REF = y => [                                // 民间节日
+  [D(y, 2, 14), '情人节'], [D(y, 3, 17), '圣帕特里克节'], [easterRef(y), '复活节'],
+  [nthWd(y, 5, 0, 2), '母亲节'], [nthWd(y, 6, 0, 3), '父亲节'], [D(y, 10, 31), '万圣节'],
+  [addDays(nthWd(y, 11, 4, 4), 1), '黑色星期五'], [D(y, 12, 24), '平安夜']
+];
+const JIEQI = ['小寒','大寒','立春','雨水','惊蛰','春分','清明','谷雨','立夏','小满','芒种','夏至',
+  '小暑','大暑','立秋','处暑','白露','秋分','寒露','霜降','立冬','小雪','大雪','冬至'];
+const CN_NEW_YEAR = { 2024: '2024-02-10', 2025: '2025-01-29', 2026: '2026-02-17', 2027: '2027-02-06', 2028: '2028-01-26' };
+
+// ---------- 载入真实应用代码 ----------
+const html = fs.readFileSync(APP, 'utf8');
+const appSrc = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+if (!/function\s+render\s*\(/.test(appSrc)) throw new Error('未能从 节日万年历.html 中提取到内联脚本');
+
+async function loadLunar() {
+  if (process.env.LUNAR_JS) return fs.readFileSync(process.env.LUNAR_JS, 'utf8');
+  if (fs.existsSync(CACHE)) return fs.readFileSync(CACHE, 'utf8');
+  for (const url of MIRRORS) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) continue;
+      const txt = await res.text();
+      fs.writeFileSync(CACHE, txt);
+      console.log(`已从 ${url} 获取 lunar-javascript@${VERSION}（缓存: ${CACHE}）`);
+      return txt;
+    } catch (e) { /* 换下一个镜像 */ }
+  }
+  for (const url of MIRRORS) {                          // 兜底：curl 会自动读取系统代理
+    try {
+      const txt = execFileSync('curl', ['-fsSL', '--max-time', '25', url], { encoding: 'utf8' });
+      fs.writeFileSync(CACHE, txt);
+      console.log(`已通过 curl 获取 lunar-javascript@${VERSION}（缓存: ${CACHE}）`);
+      return txt;
+    } catch (e) { /* 换下一个镜像 */ }
+  }
+  throw new Error('无法获取 lunar-javascript，请联网重试，或用 LUNAR_JS=./lunar.js 指定本地文件');
+}
+
+function makeSandbox() {
+  const els = new Map();
+  const el = id => {
+    if (!els.has(id)) {
+      const o = {
+        id, textContent: '', value: '', hidden: false, dataset: {}, children: [], style: {},
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        add() {}, appendChild() {}, setAttribute() {}, removeAttribute() {}, getAttribute() { return null; },
+        querySelectorAll() { return []; }, querySelector() { return null; }, closest() { return null; },
+        focus() {}, click() {}, remove() {}
+      };
+      Object.defineProperty(o, 'innerHTML', { get: () => o._h || '', set: v => { o._h = v; } });
+      els.set(id, o);
+    }
+    return els.get(id);
+  };
+  const store = new Map();
+  return {
+    console,
+    document: {
+      getElementById: el, querySelector: () => el('__qs'), querySelectorAll: () => [],
+      addEventListener() {}, documentElement: { dataset: {} }, fullscreenEnabled: false
+    },
+    localStorage: {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k)
+    },
+    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+    setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
+  };
+}
+
+const ctx = vm.createContext(makeSandbox());
+vm.runInContext(await loadLunar(), ctx, { filename: 'lunar.js' });
+vm.runInContext(appSrc + '\n;globalThis.__api={info,day,usYear,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun};',
+  ctx, { filename: '节日万年历.html' });
+const api = ctx.__api;
+
+// ---------- 取数辅助 ----------
+const evOn = (y, m, d) => api.day(D(y, m, d)).ev.map(e => e.n).sort();
+const monthFest = (y, m) => {                          // 该月的节日（不含节气）
+  const days = D(y, m + 1, 0).getUTCDate(), map = {};
+  for (let d = 1; d <= days; d++) {
+    const ev = api.day(D(y, m, d)).ev.filter(e => e.c !== 'jq');
+    if (ev.length) map[d] = ev.map(e => e.n).sort();
+  }
+  return map;
+};
+const jieqiOf = (y, m) => {
+  const days = D(y, m + 1, 0).getUTCDate(), out = [];
+  for (let d = 1; d <= days; d++) {
+    const l = api.lun(D(y, m, d));
+    if (l && l.getJieQi()) out.push([d, l.getJieQi()]);
+  }
+  return out;
+};
+const usMap = y => {                                   // 应用算出的美国节日：日期 -> 名称
+  const m = {}, src = api.usYear(y);
+  for (const k of Object.keys(src)) for (const e of src[k]) (m[k] ??= []).push(e.n);
+  return m;
+};
+const usAll = {};                                     // 跨年汇总，补休可能落在上一年 12/31
+for (let y = 2023; y <= 2037; y++) Object.assign(usAll, usMap(y));
+
+// ================= 1. 调休：对照国办通知 =================
+section('1. 调休数据 vs 国务院办公厅通知');
+const OFFICIAL = {                                   // [起始日, 连续放假天数, 补班日]
+  2026: [
+    ['2026-01-01', 3, ['2026-01-04']],               // 元旦
+    ['2026-02-15', 9, ['2026-02-14', '2026-02-28']], // 春节
+    ['2026-04-04', 3, []],                            // 清明
+    ['2026-05-01', 5, ['2026-05-09']],               // 劳动节
+    ['2026-06-19', 3, []],                            // 端午
+    ['2026-09-25', 3, []],                            // 中秋
+    ['2026-10-01', 7, ['2026-09-20', '2026-10-10']]  // 国庆
+  ],
+  2027: [
+    ['2027-01-01', 3, []],                            // 元旦
+    ['2027-02-05', 9, ['2027-01-31', '2027-02-14']], // 春节
+    ['2027-04-03', 3, []],                            // 清明
+    ['2027-05-01', 5, ['2027-05-08']],               // 劳动节
+    ['2027-06-09', 1, []],                            // 端午
+    ['2027-09-15', 1, []],                            // 中秋
+    ['2027-10-01', 7, ['2027-09-26', '2027-10-09']]  // 国庆
+  ]
+};
+for (const [y, segs] of Object.entries(OFFICIAL)) {
+  const wantOff = new Set(), wantWork = new Set();
+  for (const [st, len, ws] of segs) {
+    const [sy, sm, sd] = st.split('-').map(Number);
+    for (let i = 0; i < len; i++) wantOff.add(K(addDays(D(sy, sm, sd), i)));
+    ws.forEach(w => wantWork.add(w));
+  }
+  const gotOff = Object.keys(api.off).filter(k => k.startsWith(y)).sort();
+  const gotWork = Object.keys(api.work).filter(k => k.startsWith(y)).sort();
+  eq(gotOff, [...wantOff].sort(), `${y} 年「休」日期集合与国办通知一致`);
+  eq(gotWork, [...wantWork].sort(), `${y} 年「班」日期集合与国办通知一致`);
+  for (const [st, len, ws] of segs) {
+    const p = api.off[st];
+    ok(p && p.len === len, `${st} 放假天数应为 ${len} 天`);
+    ok(p && K(p.st) === st, `${st} 放假起始日正确`);
+    ok(p && p.ws.slice().sort().join() === ws.slice().sort().join(), `${st} 补班日正确`);
+  }
+  eq(gotOff.length, y === '2026' ? 33 : 29, `${y} 年共 ${gotOff.length} 个「休」日`);
+  eq(gotWork.length, y === '2026' ? 6 : 5, `${y} 年共 ${gotWork.length} 个「班」日`);
+}
+eq([...new Set(Object.keys(api.off).map(k => k.slice(0, 4)))].sort(), ['2026', '2027'],
+  '调休数据覆盖年份为 2026、2027（新增年份需同步更新本脚本）');
+eq(Object.keys(api.off).some(k => k.startsWith('2028')), false, '2028 年不应有调休数据（官方通知尚未发布）');
+ok(api.off['2026-02-16'] && api.off['2026-02-17'], '2026 除夕(2/16)与春节(2/17)均在 9 天春节假期内');
+ok(api.off['2027-02-05'] && api.off['2027-02-06'], '2027 除夕(2/5)与春节(2/6)均在 9 天春节假期内');
+eq(api.off['2026-02-16'].len, 9, '2026 春节假期 9 天');
+eq(api.off['2027-02-05'].len, 9, '2027 春节假期 9 天');
+const restOf = (y, m, d, name) => {
+  const e = api.day(D(y, m, d)).ev.find(e => e.n === name && e.c === 'cn');
+  return e ? api.rest(e) : null;
+};
+eq(restOf(2026, 2, 17, '春节'), '放假9天（2月15日至2月23日），2月14日、2月28日补班', '2026 春节放假文案');
+eq(restOf(2026, 10, 1, '国庆节'), '放假7天（10月1日至10月7日），9月20日、10月10日补班', '2026 国庆放假文案');
+eq(restOf(2026, 6, 19, '端午节'), '放假3天（6月19日至6月21日），无补班', '2026 端午放假文案');
+eq(restOf(2026, 12, 13, '公祭日'), '', '非法定节假日不显示放假文案');
+
+// ================= 2. 复活节 =================
+section('2. 复活节');
+const EASTER = {
+  1818: '1818-03-22', 1900: '1900-04-15', 1943: '1943-04-25', 1954: '1954-04-18',
+  1961: '1961-04-02', 1974: '1974-04-14', 1981: '1981-04-19', 1991: '1991-03-31',
+  2000: '2000-04-23', 2005: '2005-03-27', 2008: '2008-03-23', 2011: '2011-04-24',
+  2016: '2016-03-27', 2019: '2019-04-21', 2020: '2020-04-12', 2021: '2021-04-04',
+  2022: '2022-04-17', 2023: '2023-04-09', 2024: '2024-03-31', 2025: '2025-04-20',
+  2026: '2026-04-05', 2027: '2027-03-28', 2028: '2028-04-16', 2029: '2029-04-01',
+  2030: '2030-04-21', 2031: '2031-04-13', 2038: '2038-04-25'
+};
+for (const [y, want] of Object.entries(EASTER)) {
+  eq(K(api.easter(Number(y))), want, `${y} 年复活节应为 ${want}`);
+  eq(K(easterRef(Number(y))), want, `${y} 年复活节（独立算法交叉验证）`);
+}
+for (let y = 1990; y <= 2035; y++) {
+  eq(dow(api.easter(y)), 0, `${y} 年复活节必须落在周日`);
+  eq(K(api.easter(y)), K(easterRef(y)), `${y} 年复活节与独立算法一致`);
+}
+
+// ================= 3. 节假日（中美） =================
+section('3. 节假日计算');
+const jan1Sat = y => (dow(D(y, 1, 1)) === 6 ? 1 : 0);
+for (let y = 2024; y <= 2035; y++) {
+  const um = usMap(y);
+  for (const [t, n] of FED_REF(y)) ok((um[K(t)] || []).includes(n), `${y} 联邦假日 ${n} 应在 ${K(t)}`);
+  for (const [t, n] of CIVIL_REF(y)) ok((um[K(t)] || []).includes(n), `${y} 民间节日 ${n} 应在 ${K(t)}`);
+  eq(dow(nthWd(y, 1, 1, 3)), 1, `${y} 马丁·路德·金日必须是1月第3个周一`);
+  eq(dow(nthWd(y, 2, 1, 3)), 1, `${y} 总统日必须是2月第3个周一`);
+  eq(dow(lastWd(y, 5, 1)), 1, `${y} 阵亡将士纪念日必须是5月最后一个周一`);
+  eq(dow(nthWd(y, 9, 1, 1)), 1, `${y} 美国劳动节必须是9月第1个周一`);
+  eq(dow(nthWd(y, 10, 1, 2)), 1, `${y} 哥伦布日必须是10月第2个周一`);
+  eq(dow(nthWd(y, 11, 4, 4)), 4, `${y} 感恩节必须是11月第4个周四`);
+  eq(dow(nthWd(y, 5, 0, 2)), 0, `${y} 母亲节必须是5月第2个周日`);
+  eq(dow(nthWd(y, 6, 0, 3)), 0, `${y} 父亲节必须是6月第3个周日`);
+  let weekendFed = 0;
+  for (const [t] of FED_REF(y)) {
+    const w = dow(t);
+    if (w === 6 || w === 0) {
+      weekendFed++;
+      const obs = addDays(t, w === 6 ? -1 : 1);
+      ok(dow(obs) >= 1 && dow(obs) <= 5, `${y} ${K(t)} 的补休日 ${K(obs)} 必须是工作日`);
+      ok((usAll[K(obs)] || []).some(n => n.endsWith('补休')), `${y} ${K(t)} 应在 ${K(obs)} 生成补休`);
+    } else {
+      ok(!(usAll[K(t)] || []).some(n => n.endsWith('补休')), `${y} ${K(t)} 是工作日，不应有补休`);
+    }
+  }
+  // 1/1 落周六时补休日在上一年 12/31；次年 1/1 落周六时补休日在本年 12/31
+  const got = Object.keys(um).filter(k => um[k].some(n => n.endsWith('补休'))).length;
+  eq(got, weekendFed - jan1Sat(y) + jan1Sat(y + 1), `${y} 年补休条目数应为 ${weekendFed - jan1Sat(y) + jan1Sat(y + 1)}`);
+}
+ok((usMap(2027)['2027-12-31'] || []).includes('元旦补休'), '2027-12-31 应有 2028 元旦的补休');
+for (let y = 2024; y <= 2036; y++) {                   // 元旦的周末规则：周六→上年12/31，周日→次年1/2
+  const w = dow(D(y, 1, 1));
+  if (w === 6) {
+    const obs = K(addDays(D(y, 1, 1), -1));
+    ok((usAll[obs] || []).some(n => n.endsWith('补休')), `${y}-01-01 是周六，应在 ${obs} 补休`);
+  } else if (w === 0) {
+    const obs = K(addDays(D(y, 1, 1), 1));
+    ok((usAll[obs] || []).some(n => n.endsWith('补休')), `${y}-01-01 是周日，应在 ${obs} 补休`);
+  } else {
+    ok(!(usAll[K(D(y, 1, 1))] || []).some(n => n.endsWith('补休')), `${y}-01-01 是工作日，不应有补休`);
+  }
+}
+
+// 公历固定节日：solarCN 每个键在一年中恰好命中一次
+for (const [k, n] of Object.entries(api.solarCN)) {
+  const [m, d] = k.split('-').map(Number);
+  for (const y of [2026, 2027]) {
+    const hits = [];
+    for (let dd = 1; dd <= D(y, m, 0).getUTCDate(); dd++) if (evOn(y, m, dd).includes(n)) hits.push(dd);
+    eq(hits, [d], `${y} 年「${n}」应且仅应在 ${m} 月 ${d} 日`);
+  }
+}
+// 农历固定节日：lunarCN 每个键在一年中恰好命中一次（日期由农历库换算）
+for (const [k, n] of Object.entries(api.lunarCN)) {
+  const [lm, ld] = k.split('-').map(Number);
+  for (const y of [2026, 2027]) {
+    const hits = [];
+    let t = D(y, 1, 1);
+    while (t.getUTCFullYear() === y) {
+      const l = api.lun(t);
+      if (l && l.getMonth() === lm && l.getDay() === ld) {
+        const yy = t.getUTCFullYear(), mm = t.getUTCMonth() + 1, dd = t.getUTCDate();
+        if (evOn(yy, mm, dd).includes(n)) hits.push(K(t));
+      }
+      t = addDays(t, 1);
+    }
+    eq(hits.length, 1, `${y} 年农历${lm}月${ld} 的「${n}」应恰好出现一次`);
+  }
+}
+for (const [k, n] of Object.entries({ '2026-01-01': '元旦', '2026-03-08': '妇女节', '2026-03-12': '植树节',
+  '2026-05-01': '劳动节', '2026-05-04': '青年节', '2026-06-01': '儿童节', '2026-07-01': '建党节',
+  '2026-08-01': '建军节', '2026-09-10': '教师节', '2026-10-01': '国庆节', '2026-12-13': '公祭日' })) {
+  const [y, m, d] = k.split('-').map(Number);
+  ok(evOn(y, m, d).includes(n), `${k} 应为 ${n}`);
+}
+for (const [y, want] of Object.entries(CN_NEW_YEAR)) {
+  const t = D(...want.split('-').map(Number));
+  ok(evOn(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()).includes('春节'), `${want} 应为春节`);
+  const ny = addDays(t, -1);
+  ok(evOn(ny.getUTCFullYear(), ny.getUTCMonth() + 1, ny.getUTCDate()).includes('除夕'), `${want} 前一天应为除夕`);
+}
+ok(api.day(D(2026, 1, 1)).ev.some(e => e.n === '元旦' && e.both), '2026-01-01 中美元旦应标记为「中+美」');
+
+// ================= 4. 按月节日 =================
+section('4. 按月节日计算');
+const MONTH_FEST = {
+  '2026-01': { 1: ['元旦'], 19: ['马丁·路德·金日'], 26: ['腊八节'] },
+  '2026-02': { 10: ['北方小年'], 14: ['情人节'], 16: ['除夕', '总统日'], 17: ['春节'] },
+  '2026-03': { 3: ['元宵节'], 8: ['妇女节'], 12: ['植树节'], 17: ['圣帕特里克节'], 20: ['龙抬头'] },
+  '2026-05': { 1: ['劳动节'], 4: ['青年节'], 10: ['母亲节'], 25: ['阵亡将士纪念日'] },
+  '2026-07': { 1: ['建党节'], 3: ['独立日补休'], 4: ['独立日'] },
+  '2026-09': { 7: ['美国劳动节'], 10: ['教师节'], 25: ['中秋节'] },
+  '2026-10': { 1: ['国庆节'], 12: ['哥伦布日'], 18: ['重阳节'], 31: ['万圣节'] },
+  '2026-11': { 11: ['退伍军人节'], 26: ['感恩节'], 27: ['黑色星期五'] },
+  '2026-12': { 13: ['公祭日'], 24: ['平安夜'], 25: ['圣诞节'] },
+  '2027-01': { 1: ['元旦'], 15: ['腊八节'], 18: ['马丁·路德·金日'], 30: ['北方小年'] },
+  '2027-02': { 5: ['除夕'], 6: ['春节'], 14: ['情人节'], 15: ['总统日'], 20: ['元宵节'] },
+  '2027-06': { 1: ['儿童节'], 9: ['端午节'], 18: ['六月节补休'], 19: ['六月节'], 20: ['父亲节'] },
+  '2027-09': { 6: ['美国劳动节'], 10: ['教师节'], 15: ['中秋节'] },
+  '2027-10': { 1: ['国庆节'], 8: ['重阳节'], 11: ['哥伦布日'], 31: ['万圣节'] },
+  '2027-12': { 13: ['公祭日'], 24: ['平安夜', '圣诞节补休'], 25: ['圣诞节'], 31: ['元旦补休'] }
+};
+for (const [ym, want] of Object.entries(MONTH_FEST)) {
+  const [y, m] = ym.split('-').map(Number);
+  const expect = Object.fromEntries(Object.entries(want).map(([d, v]) => [d, v.slice().sort()]));
+  eq(monthFest(y, m), expect, `${ym} 的节日分布`);
+}
+for (const y of [2026, 2027]) {
+  const all = [];
+  for (let m = 1; m <= 12; m++) {
+    const j = jieqiOf(y, m);
+    eq(j.length, 2, `${y} 年 ${m} 月应有 2 个节气`);
+    all.push(...j);
+  }
+  eq(all.length, 24, `${y} 年应有 24 个节气`);
+  eq(all.map(x => x[1]), JIEQI, `${y} 年 24 个节气名称与顺序`);
+}
+
+// ================= 输出 =================
+console.log('');
+if (fails.length) {
+  console.log(`❌ 校验失败：${fails.length} 项未通过（通过 ${pass} 项）`);
+  fails.forEach((f, i) => console.log(`  ${i + 1}. ${f}`));
+  process.exit(1);
+}
+console.log(`✅ 全部通过：${pass} 项断言`);
