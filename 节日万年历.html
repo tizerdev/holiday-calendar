@@ -48,6 +48,9 @@ progress{width:100%;height:8px;accent-color:#2f9bff}
 @media(max-width:520px){.card{padding:12px}.day{height:66px}.day small{font-size:10px}select{font-size:20px}}
 [hidden]{display:none!important}
 .views{display:inline-flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:16px}.views button{padding:7px 26px;border-radius:10px;color:var(--mute);font-weight:700}.views [aria-pressed=true]{background:#1f6fe0;color:#fff}
+html.tw::view-transition-old(root){animation:none;z-index:1;mix-blend-mode:normal}
+html.tw::view-transition-new(root){animation:tw-in .45s cubic-bezier(.22,1,.36,1);z-index:2;mix-blend-mode:normal}
+@keyframes tw-in{from{clip-path:circle(0 at var(--tx) var(--ty))}to{clip-path:circle(var(--r) at var(--tx) var(--ty))}}
 </style></head><body><main>
 <header><svg class="logo" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="17" cy="17" r="9"/><ellipse cx="17" cy="17" rx="16" ry="5" transform="rotate(-28 17 17)"/></svg><h1>节日万年历</h1><span class="note">北京时间 <b id="clock"></b></span><button class="btn" id="theme" aria-label="切换浅色深色"></button><button class="btn" id="full" aria-label="全屏">⛶</button></header>
 <nav class="views" id="views" aria-label="页面切换"><button data-view="cal" aria-pressed="true">📅 日历</button><button data-view="star" aria-pressed="false">✨ 星座</button></nav>
@@ -137,7 +140,13 @@ $('prev').onclick=()=>step(-1);$('nx').onclick=()=>step(1);$('now').onclick=()=>
 const setTheme=v=>{document.documentElement.dataset.theme=v;$('theme').textContent=v=='dark'?'☾':'☀'};
 let th;try{th=localStorage.getItem('theme')}catch(e){}
 setTheme(th=='light'?'light':'dark');
-$('theme').onclick=()=>{const v=document.documentElement.dataset.theme=='dark'?'light':'dark';setTheme(v);try{localStorage.setItem('theme',v)}catch(e){}};
+const applyTheme=v=>{setTheme(v);try{localStorage.setItem('theme',v)}catch(e){}};
+const reduceMotion=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
+$('theme').onclick=e=>{const v=document.documentElement.dataset.theme=='dark'?'light':'dark';
+if(!document.startViewTransition||reduceMotion()){applyTheme(v);return}
+const r=e.currentTarget.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,d=document.documentElement;
+d.style.setProperty('--tx',x+'px');d.style.setProperty('--ty',y+'px');d.style.setProperty('--r',Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))+'px');d.classList.add('tw');
+const t=document.startViewTransition(()=>applyTheme(v));t.finished.then(()=>d.classList.remove('tw'),()=>d.classList.remove('tw'))};
 if(!document.fullscreenEnabled)$('full').hidden=true;
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 const tick=()=>$('clock').textContent=new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});tick();setInterval(tick,1000);

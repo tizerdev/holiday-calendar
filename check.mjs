@@ -122,6 +122,7 @@ function makeSandbox(seed = {}) {
     },
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     __els: els,
+    __ls: store,
     setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
   };
 }
@@ -439,6 +440,16 @@ const ms = (Date.now() - t0) / 10;
 ok(ms < 30, `重复渲染平均应 < 30ms，实际 ${ms.toFixed(1)}ms`);
 ok(ms < 30 && delta <= 150, '性能目标：换月渲染 < 30ms');
 console.log(`   重复渲染 ${ms.toFixed(1)}ms · 换月新增农历换算 ${delta} 次 · 累计换算 ${ctx.__lc} 次`);
+
+// ================= 9. 主题切换 =================
+section('9. 主题切换');
+const th = ctx.__els.get('theme');
+ok(typeof th.onclick === 'function', '主题按钮应有切换处理函数');
+const tIcon = th.textContent;
+th.onclick({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 40, height: 40 }) } });
+ok(th.textContent !== tIcon, `点击应切换主题图标（${tIcon} → ${th.textContent}）`);
+ok(['light', 'dark'].includes(ctx.document.documentElement.dataset.theme), 'documentElement 上应写入主题名');
+ok(ctx.__ls.get('theme') === ctx.document.documentElement.dataset.theme, '主题应写入 localStorage');
 
 // ================= 输出 =================
 console.log('');
