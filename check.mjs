@@ -396,6 +396,10 @@ eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
 ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
 const fileBytes = Buffer.byteLength(html, 'utf8');
 ok(fileBytes <= 50000, `HTML 文件应 ≤ 50000 字节，实际 ${fileBytes}`);
+const fav = html.match(/<link rel="icon" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"[^>]*>/);
+ok(!!fav, '应内联 svg favicon');
+ok((fav?.[1]?.length || 0) <= 1000, `favicon base64 应 ≤ 1000 字符，实际 ${fav?.[1]?.length}`);
+ok((fav?.[1] ? Buffer.from(fav[1], 'base64').toString('utf8') : '').includes('<svg'), 'favicon 应为合法 svg');
 
 // ================= 7. 分类归属与偏好迁移 =================
 section('7. 分类归属与偏好迁移');
