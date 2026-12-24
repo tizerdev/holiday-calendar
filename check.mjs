@@ -451,6 +451,17 @@ ok(th.textContent !== tIcon, `点击应切换主题图标（${tIcon} → ${th.te
 ok(['light', 'dark'].includes(ctx.document.documentElement.dataset.theme), 'documentElement 上应写入主题名');
 ok(ctx.__ls.get('theme') === ctx.document.documentElement.dataset.theme, '主题应写入 localStorage');
 
+// ================= 10. 交互动效 =================
+section('10. 交互动效');
+ok(html.includes('@keyframes tw-pulse'), '应有「今天」标记的呼吸动画');
+ok(html.includes('animation:tw-pulse'), '今天标记应挂上 tw-pulse 动画');
+ok(html.includes('@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}'), '应支持系统「减弱动态效果」');
+ok(html.includes('@media(hover:hover)'), 'hover 反馈应限定在 @media(hover:hover) 内（避免触屏残留）');
+for (const sel of ['.btn:hover', '.row:hover', '.day:not(.sel):hover', '.checks input:hover', '.tabs button:hover', '.views button:hover'])
+  ok(html.includes(sel), `应提供 ${sel} 的 hover 反馈`);
+ok(html.includes('.btn:active') && html.includes('.checks input:active'), '应有按下反馈');
+ok(html.includes('transition:background .16s') && html.includes('transition:transform .14s'), '交互元素应声明 transition');
+
 // ================= 输出 =================
 console.log('');
 if (fails.length) {

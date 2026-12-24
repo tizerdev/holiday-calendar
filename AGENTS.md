@@ -34,6 +34,7 @@
 - 日期一律用 **UTC** 构造与比较（`D(y,m,d)` → `Date.UTC`），避免本地时区偏移；只有"今天"用本地时间（`new Date()`）再转 UTC。
 - **农历缓存**：`lun()` 与 `info()` 都按 `key()` 结果缓存（`lunC` / `infoC`，各上限 4000 条，超出按插入顺序淘汰）。缓存的是**未过滤**的事件列表，`show` 过滤在读取时才做——所以切换筛选不会读到脏缓存，翻月也不再重复换算农历。
 - 主题/配色走 CSS 变量（`:root` 与 `:root[data-theme=light]`），新增颜色必须同时给深浅两套。
+- **动效约定**：hover 反馈写在 `@media(hover:hover)` 内（避免触屏残留），按下反馈用 `:active`，持续动画（如今天标记呼吸）必须在 `@media(prefers-reduced-motion:reduce)` 里被兜底关掉。
 - 主题切换用 View Transitions API 做圆形扩散（`html.tw::view-transition-new(root)` + `--tx/--ty/--r`）；不支持该 API 或用户开启「减弱动态效果」时直接切换，别删掉降级分支。
 - UI 文案全部中文；`lang="zh-CN"`。
 - 偏好项存在 `localStorage`（键：`theme`、`show`），读写都要包 `try/catch`（隐私模式会抛错）。`show` 的结构升级见「偏好迁移」。
