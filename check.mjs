@@ -373,6 +373,15 @@ eq(links.length, 3, '来源说明应有 3 个链接（2026 通知、2027 通知�
 ok(links.every(u => u.startsWith('https://')), '来源链接应全部使用 https');
 ok(links.filter(u => u.includes('gov.cn')).length === 2, '两个国办通知链接应指向 gov.cn');
 
+// ================= 6. 内联图片体积 =================
+section('6. 内联图片体积');
+const imgs = [...html.matchAll(/data:image\/(\w+);base64,([A-Za-z0-9+/=]+)/g)].map(m => ({ type: m[1], len: m[2].length }));
+eq(imgs.length, 1, '只应有 1 个内联图片');
+eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
+ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
+const fileBytes = Buffer.byteLength(html, 'utf8');
+ok(fileBytes <= 50000, `HTML 文件应 ≤ 50000 字节，实际 ${fileBytes}`);
+
 // ================= 输出 =================
 console.log('');
 if (fails.length) {

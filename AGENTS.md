@@ -36,6 +36,7 @@
 - UI 文案全部中文；`lang="zh-CN"`。
 - 偏好项存在 `localStorage`（键：`theme`、`show`），读写都要包 `try/catch`（隐私模式会抛错）。
 - DOM 更新一律用 `innerHTML` 拼接模板字符串，注意对插值做转义。
+- 唯一的图片是 hero 背景（内联 base64 **WebP**，860px，约 17KB）——换图时先压到 20KB 以内再嵌入，别把原图直接贴进来；`check.mjs` 有体积断言守护。
 
 ## Domain data
 
