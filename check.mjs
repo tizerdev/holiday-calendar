@@ -462,6 +462,17 @@ for (const sel of ['.btn:hover', '.row:hover', '.day:not(.sel):hover', '.checks 
 ok(html.includes('.btn:active') && html.includes('.checks input:active'), '应有按下反馈');
 ok(html.includes('transition:background .16s') && html.includes('transition:transform .14s'), '交互元素应声明 transition');
 
+// ================= 11. 信息与导航 =================
+section('11. 信息与导航');
+const listHtml = ctx.__els.get('list').innerHTML;
+eq((listHtml.match(/class="jq"/g) || []).length, 2, '「本月」列表应包含当月的 2 个节气');
+ok(html.includes('本月节日 · 节气'), '列表标签页应说明包含节气');
+ok(/<meta name="description" content="[^"]+"/.test(html), '应有 meta description');
+ok(/<meta property="og:title" content="[^"]+"/.test(html), '应有 og:title');
+ok(/<meta property="og:description" content="[^"]+"/.test(html), '应有 og:description');
+ok(/<meta name="theme-color" content="#[0-9a-f]{6}"/.test(html), '应有 theme-color');
+ok(appSrc.includes("e.key=='ArrowLeft'") && appSrc.includes("e.key=='ArrowRight'"), '应支持方向键翻月');
+
 // ================= 输出 =================
 console.log('');
 if (fails.length) {

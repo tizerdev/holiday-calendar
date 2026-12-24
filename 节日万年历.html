@@ -4,6 +4,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>节日万年历</title>
 <meta name="claude:search" content="以节日为主的中美万年历。可翻看月历、农历和节气，查看节日倒计时、中国放假调休和美国联邦假日补休。">
+<meta name="description" content="以节日为主的中美万年历：月历、农历与二十四节气，节日倒计时、中国大陆放假调休、美国联邦假日补休。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="节日万年历">
+<meta property="og:description" content="月历、农历与二十四节气，节日倒计时、中国大陆放假调休、美国联邦假日补休。">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#070c18">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#070c18;--card:#0f1626;--soft:#172034;--ink:#f1f5fd;--mute:#8e9bb8;--line:#202b42;--cn:#ff9380;--us:#80a9ff;--folk:#d59bff;--jq:#48dcb5;--hi:#4fdcf5;color-scheme:dark}
@@ -63,7 +69,7 @@ html.tw::view-transition-new(root){animation:tw-in .45s cubic-bezier(.22,1,.36,1
 <div class="checks" id="filters"></div><div class="grid" id="grid"></div>
 <p class="bar note" style="justify-content:space-between"><span id="pt"></span><b id="pc"></b></p><progress id="pg" max="1" aria-label="年度进度"></progress></section>
 <aside><div class="card hero" id="detail" aria-live="polite"></div><div class="card" id="count"></div><div class="card" id="star"></div>
-<div class="card"><div class="tabs" role="tablist"><button role="tab" data-tab="m">本月节日</button><button role="tab" data-tab="u">即将到来</button></div><div id="list"></div></div></aside></div>
+<div class="card"><div class="tabs" role="tablist"><button role="tab" data-tab="m">本月节日 · 节气</button><button role="tab" data-tab="u">即将到来</button></div><div id="list"></div></div></aside></div>
 <section class="card" id="zodiac" hidden><h2>星座</h2><div class="tabs" id="ztabs"></div><div id="zbody" aria-live="polite"></div><p class="note">星座内容仅供娱乐。</p></section>
 <p class="note" id="hnote"></p>
 <p class="note" id="src"></p>
@@ -122,7 +128,7 @@ $('ys').value=vy;$('ms').value=vm;
 const first=D(vy,vm,1),start=add(first,-((first.getUTCDay()+6)%7)),cells=Math.ceil(((first.getUTCDay()+6)%7+D(vy,vm+1,0).getUTCDate())/7)*7,mo=[];
 let h=[...'一二三四五六日'].map((x,i)=>`<span class="wk ${i>4?'we':''}">周${x}</span>`).join('');
 for(let i=0;i<cells;i++){const t=add(start,i),k=key(t),{l,ev}=day(t),out=t.getUTCMonth()+1!=vm,w=t.getUTCDay(),e=ev.find(x=>x.c!='jq')||ev[0];
-if(!out)mo.push(...ev.filter(x=>x.c!='jq'));
+if(!out)mo.push(...ev);
 h+=`<button class="day ${out?'out':''} ${w%6==0?'we':''} ${+t==+today?'today':''} ${+t==+sel?'sel':''}" data-k="${k}" aria-label="${md(t)} ${ev.map(x=>x.n).join(' ')}">${show.cn&&(off[k]||work[k])?`<i>${off[k]?'休':'班'}</i>`:''}<b>${t.getUTCDate()}</b><small class="${e?e.c:''}">${e?e.n+(ev.length>1?' +'+(ev.length-1):''):l?(l.getDay()==1?l.getMonthInChinese()+'月':l.getDayInChinese()):''}</small></button>`}
 $('grid').innerHTML=h;
 const{l,ev}=day(sel),k=key(sel),d=days(sel);
@@ -141,7 +147,7 @@ for(let m=1;m<=12;m++)$('ms').add(new Option(m+'月',m));
 $('ys').onchange=$('ms').onchange=()=>go(key(D(+$('ys').value,+$('ms').value,1)));
 const step=s=>{const t=D(vy,vm+s,1);if(t.getUTCFullYear()>=1950&&t.getUTCFullYear()<=2080)go(key(t))};
 $('prev').onclick=()=>step(-1);$('nx').onclick=()=>step(1);$('now').onclick=()=>go(key(today));
-const setTheme=v=>{document.documentElement.dataset.theme=v;$('theme').textContent=v=='dark'?'☾':'☀'};
+const setTheme=v=>{document.documentElement.dataset.theme=v;$('theme').textContent=v=='dark'?'☾':'☀';const m=document.querySelector('meta[name=theme-color]');if(m)m.content=v=='dark'?'#070c18':'#eef2f9'};
 let th;try{th=localStorage.getItem('theme')}catch(e){}
 setTheme(th=='light'?'light':'dark');
 const applyTheme=v=>{setTheme(v);try{localStorage.setItem('theme',v)}catch(e){}};
@@ -155,6 +161,7 @@ if(!document.fullscreenEnabled)$('full').hidden=true;
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 const tick=()=>$('clock').textContent=new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});tick();setInterval(tick,1000);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-k],[data-tab]');if(!b)return;if(b.dataset.k)return go(b.dataset.k);tab=b.dataset.tab;render()});
+document.addEventListener('keydown',e=>{const t=e.target.tagName;if(t=='INPUT'||t=='SELECT'||t=='TEXTAREA'||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key=='ArrowLeft'){step(-1);e.preventDefault()}else if(e.key=='ArrowRight'){step(1);e.preventDefault()}});
 $('filters').onchange=e=>{show[e.target.dataset.f]=e.target.checked;try{localStorage.setItem('show',JSON.stringify(show))}catch(x){}render()};
 const pros='有创见、重友谊|有同理心、有艺术感|勇敢、坦诚|可靠、有毅力|反应快、适应力强|体贴、忠诚|慷慨、有感染力|认真、条理清晰|随和、善于协调|坚定、敏锐|开朗、坦率|负责、有耐力'.split('|'),cons='有时疏离|容易逃避现实|容易冲动|有时固执|容易分心|情绪起伏大|有时好面子|容易挑剔|容易犹豫|有时多疑|耐心不足|容易紧绷'.split('|');
 let zt='o',zi=11,za=11,zb=1,zd=key(today);
