@@ -92,7 +92,7 @@ async function loadLunar() {
   throw new Error('无法获取 lunar-javascript，请联网重试，或用 LUNAR_JS=./lunar.js 指定本地文件');
 }
 
-function makeSandbox() {
+function makeSandbox(seed = {}) {
   const els = new Map();
   const el = id => {
     if (!els.has(id)) {
@@ -108,7 +108,7 @@ function makeSandbox() {
     }
     return els.get(id);
   };
-  const store = new Map();
+  const store = new Map(Object.entries(seed));
   return {
     console,
     document: {
@@ -126,10 +126,15 @@ function makeSandbox() {
   };
 }
 
-const ctx = vm.createContext(makeSandbox());
-vm.runInContext(await loadLunar(), ctx, { filename: 'lunar.js' });
-vm.runInContext(appSrc + '\n;globalThis.__api={info,day,usYear,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun};',
-  ctx, { filename: '节日万年历.html' });
+const lunarSrc = await loadLunar();
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun};';
+function loadApp(seed = {}) {                       // seed 用于模拟 localStorage 旧值
+  const c = vm.createContext(makeSandbox(seed));
+  vm.runInContext(lunarSrc, c, { filename: 'lunar.js' });
+  vm.runInContext(appSrc + EXPORT, c, { filename: '节日万年历.html' });
+  return c;
+}
+const ctx = loadApp();
 const api = ctx.__api;
 
 // ---------- 取数辅助 ----------
@@ -151,7 +156,7 @@ const jieqiOf = (y, m) => {
   return out;
 };
 const usMap = y => {                                   // 应用算出的美国节日：日期 -> 名称
-  const m = {}, src = api.usYear(y);
+  const m = {}, src = api.yearEv(y);
   for (const k of Object.keys(src)) for (const e of src[k]) (m[k] ??= []).push(e.n);
   return m;
 };
@@ -381,6 +386,37 @@ eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
 ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
 const fileBytes = Buffer.byteLength(html, 'utf8');
 ok(fileBytes <= 50000, `HTML 文件应 ≤ 50000 字节，实际 ${fileBytes}`);
+
+// ================= 7. 分类归属与偏好迁移 =================
+section('7. 分类归属与偏好迁移');
+for (const [t, n] of FED_REF(2026)) {
+  const e = (api.yearEv(2026)[K(t)] || []).find(x => x.n === n);
+  eq(e?.c, 'us', `${K(t)} ${n} 应归类为 us（联邦假日）`);
+}
+for (const [t, n] of CIVIL_REF(2026)) {
+  const e = (api.yearEv(2026)[K(t)] || []).find(x => x.n === n);
+  eq(e?.c, 'folk', `${K(t)} ${n} 应归类为 folk（民间节日）`);
+}
+eq((api.yearEv(2026)['2026-07-03'] || [])[0]?.c, 'us', '周末补休仍归类为 us');
+ok(!(api.yearEv(2026)['2026-05-10'] || []).some(e => e.c === 'us'), '母亲节不应再归入 us');
+ok(!(api.yearEv(2026)['2026-02-14'] || []).some(e => e.c === 'us'), '情人节不应再归入 us');
+const fhtml = ctx.__els.get('filters').innerHTML;
+for (const c of ['cn', 'us', 'folk', 'jq']) ok(fhtml.includes(`data-f="${c}"`), `筛选器应包含 ${c}`);
+eq((fhtml.match(/data-f=/g) || []).length, 4, '筛选器应有 4 个分类');
+// localStorage 旧值迁移
+const oldCtx = loadApp({ show: JSON.stringify({ cn: true, us: false, jq: true }) });
+eq(oldCtx.__api.show.folk, true, '旧勾选值没有 folk，应默认开启（母亲节等重新可见）');
+eq(oldCtx.__api.show.us, false, '旧勾选值里的 us=false 应被保留');
+eq(oldCtx.__api.show.cn, true, '旧勾选值里的 cn=true 应被保留');
+eq(oldCtx.__api.show.jq, true, '旧勾选值里的 jq=true 应被保留');
+const badCtx = loadApp({ show: 'not-json' });
+eq(badCtx.__api.show, { cn: true, us: true, jq: true, folk: true }, '损坏的偏好值应回落到默认全开');
+const weirdCtx = loadApp({ show: JSON.stringify({ us: 'yes', jq: null }) });
+eq(weirdCtx.__api.show.us, true, '非布尔值应被忽略');
+eq(weirdCtx.__api.show.jq, true, 'null 值应被忽略');
+const partialCtx = loadApp({ show: JSON.stringify({ folk: false }) });
+eq(partialCtx.__api.show.folk, false, '显式存过 folk=false 的用户应保持关闭');
+eq(partialCtx.__api.show.us, true, '未提及的分类应保持默认开启');
 
 // ================= 输出 =================
 console.log('');
