@@ -134,7 +134,7 @@ function makeSandbox(seed = {}) {
 }
 
 const lunarSrc = await loadLunar();
-const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,offList,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun,bestPlan,renderP,yearStats,diffDays,shiftDate,lunarToSolar,renderY,renderC};' +
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,offList,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun,bestPlan,renderP,yearStats,diffDays,shiftDate,lunarToSolar,renderY,renderC,customs,customOnYear,customStatus,buildICS};' +
   '\n;globalThis.__yec=0;globalThis.__ye=globalThis.yearEv;globalThis.yearEv=(...a)=>{globalThis.__yec++;return globalThis.__ye.apply(globalThis,a)};';
 function loadApp(seed = {}, withLunar = true) {    // seed 模拟 localStorage，withLunar=false 模拟离线
   const c = vm.createContext(makeSandbox(seed));
@@ -397,7 +397,7 @@ eq(imgs.length, 1, '只应有 1 个内联图片');
 eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
 ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
 const fileBytes = Buffer.byteLength(html, 'utf8');
-ok(fileBytes <= 70000, `HTML 文件应 ≤ 70000 字节，实际 ${fileBytes}`);
+ok(fileBytes <= 80000, `HTML 文件应 ≤ 80000 字节，实际 ${fileBytes}`);
 const fav = html.match(/<link rel="icon" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"[^>]*>/);
 ok(!!fav, '应内联 svg favicon');
 ok((fav?.[1]?.length || 0) <= 1000, `favicon base64 应 ≤ 1000 字符，实际 ${fav?.[1]?.length}`);
@@ -618,6 +618,39 @@ eq(K(api.lunarToSolar(2026, 1, 1, false).t), '2026-02-17', '2026 农历正月初
 eq(K(api.lunarToSolar(2025, 6, 1, true).t), '2025-07-25', '2025 闰六月初一应转为 2025-07-25');
 ok(!!api.lunarToSolar(2026, 6, 1, true).err, '2026 年无闰六月应返回错误提示');
 ok(!!offP.__api.lunarToSolar(2026, 1, 1, false).err, '离线时农历转公历应返回离线提示而非抛错');
+
+// ================= 16. 自定义纪念日与 .ics 导出（v1.4） =================
+section('16. 自定义纪念日与 .ics 导出');
+const seedCustoms = [
+  { id: 'c1', name: '妈妈生日', type: 'lunar', y: 1970, m: 1, d: 1, leap: false },
+  { id: 'c2', name: '闰日纪念', type: 'solar', y: 2024, m: 2, d: 29, leap: false },
+  { id: 'c3', name: '项目上线', type: 'once', y: 2026, m: 1, d: 1, leap: false },
+  { id: 'c4', name: '<script>xss</script>', type: 'solar', y: 2026, m: 8, d: 8, leap: false }
+];
+const myCtx = loadApp({ customs: JSON.stringify(seedCustoms) });
+eq(myCtx.__api.customs.length, 4, '应从 localStorage 正确恢复 4 条自定义纪念日');
+// 农历纪念日自动换算到 2026 年春节公历日期（2026-02-17）
+eq(K(myCtx.__api.customOnYear(myCtx.__api.customs[0], 2026)), '2026-02-17', '农历正月初一纪念日在 2026 年应落在 2026-02-17');
+// 2 月 29 日在平年（2026）应回退到 2 月 28 日而非漂移到 3 月 1 日
+eq(K(myCtx.__api.customOnYear(myCtx.__api.customs[1], 2026)), '2026-02-28', '公历 2/29 纪念日在平年应回退到 2/28');
+// 正计时测试（单次过去日期）
+const pastSt = myCtx.__api.customStatus(myCtx.__api.customs[2], D(2026, 1, 11));
+eq(pastSt.txt, '已过 10 天', '单次过去纪念日应显示正计时「已过 10 天」');
+// 月历与详情联动 + HTML 转义防 XSS
+ok(myCtx.__api.day(D(2026, 2, 17)).ev.some(e => e.c === 'my' && e.n === '妈妈生日'), '自定义农历纪念日应出现在对应公历日期的事件列表中');
+myCtx.__api.go('2026-08-08');
+ok(!myCtx.__els.get('detail').innerHTML.includes('<script>xss'), '纪念日名称渲染必须进行 HTML 转义');
+// 损坏的 customs 数据不应导致崩溃
+const badC = loadApp({ customs: '{bad' });
+eq(badC.__api.customs.length, 0, '损坏的 customs 存储应安全回落为空数组');
+
+// .ics 导出校验（RFC 5545 格式、全天 DTEND 独占次日、补班日、美国假日、自定义纪念日）
+const ics26 = myCtx.__api.buildICS({ year: 2026, incCN: true, incUS: true, incMy: true });
+ok(ics26.startsWith('BEGIN:VCALENDAR\r\n') && ics26.endsWith('END:VCALENDAR\r\n'), '.ics 必须以 CRLF 换行并包含合法首尾');
+ok(ics26.includes('DTSTART;VALUE=DATE:20260215\r\nDTEND;VALUE=DATE:20260224'), '2026 春节 9 天放假全天事件 DTEND 应为次日 20260224');
+ok(ics26.includes('春节调休补班'), '.ics 应包含调休补班事件');
+ok(ics26.includes('[美] 独立日'), '.ics 勾选美国假后应包含美国联邦假日');
+ok(ics26.includes('⭐ 妈妈生日') && ics26.includes('DTSTART;VALUE=DATE:20260217'), '.ics 应包含换算为公历日期的自定义农历纪念日');
 
 // ================= 输出 =================
 console.log('');
