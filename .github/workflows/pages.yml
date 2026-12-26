@@ -17,6 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 运行数据与功能校验
+        run: node check.mjs
       - name: 准备静态站点（中文文件名转为 index.html）
         run: |
           mkdir -p _site

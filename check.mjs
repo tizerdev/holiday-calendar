@@ -134,13 +134,15 @@ function makeSandbox(seed = {}) {
 }
 
 const lunarSrc = await loadLunar();
-const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go};' +
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun};' +
   '\n;globalThis.__yec=0;globalThis.__ye=globalThis.yearEv;globalThis.yearEv=(...a)=>{globalThis.__yec++;return globalThis.__ye.apply(globalThis,a)};';
-function loadApp(seed = {}) {                       // seed 用于模拟 localStorage 旧值
+function loadApp(seed = {}, withLunar = true) {    // seed 模拟 localStorage，withLunar=false 模拟离线
   const c = vm.createContext(makeSandbox(seed));
-  vm.runInContext(lunarSrc, c, { filename: 'lunar.js' });
-  // 统计农历换算次数，用于缓存命中率断言
-  vm.runInContext('globalThis.__lc=0;globalThis.__of=globalThis.Solar.fromYmd;globalThis.Solar.fromYmd=function(){globalThis.__lc++;return globalThis.__of.apply(globalThis.Solar,arguments)};', c);
+  if (withLunar) {
+    vm.runInContext(lunarSrc, c, { filename: 'lunar.js' });
+    // 统计农历换算次数，用于缓存命中率断言
+    vm.runInContext('globalThis.__lc=0;globalThis.__of=globalThis.Solar.fromYmd;globalThis.Solar.fromYmd=function(){globalThis.__lc++;return globalThis.__of.apply(globalThis.Solar,arguments)};', c);
+  }
   vm.runInContext(appSrc + EXPORT, c, { filename: '节日万年历.html' });
   return c;
 }
@@ -493,6 +495,58 @@ ok(appSrc.includes('cancelAnimationFrame(sraf)'), '切走时必须取消动画�
 ok(appSrc.includes('prefers-reduced-motion: reduce'), '星图应尊重「减弱动态效果」');
 ok(appSrc.includes("if(srm)starPaint(0);else"), '减弱动效时应只画静态一帧');
 ok(appSrc.includes('getComputedStyle') && appSrc.includes('--ink'), '星点颜色应跟随主题的 --ink');
+
+// ================= 13. v1.1 回归测试（边界、筛选、假期详情、历史规则、离线） =================
+section('13. v1.1 回归测试');
+// 清明节双分类：只勾节气时 4 月应同时出现清明与谷雨
+const jqOnly = loadApp({ show: JSON.stringify({ cn: false, us: false, folk: false, jq: true }) });
+jqOnly.__api.go('2026-04-01');
+const aprJq = jqOnly.__els.get('list').innerHTML;
+ok(aprJq.includes('清明') && aprJq.includes('谷雨'), '只勾选节气时，4 月列表应同时包含清明与谷雨');
+eq((aprJq.match(/class="jq"/g) || []).length, 2, '只勾选节气时，4 月应有 2 个节气');
+ok(!jqOnly.__els.get('count').innerHTML.includes('请勾选至少一个'), '只勾选节气时，倒计时不应为空');
+
+// 只勾选民间节日时，倒计时卡片应显示民间节日而非空
+const folkOnly = loadApp({ show: JSON.stringify({ cn: false, us: false, folk: true, jq: false }) });
+ok(folkOnly.__els.get('count').innerHTML.includes('class="folk"'), '只勾选民间节日时，倒计时卡片应显示民间节日');
+
+// 假期详情：点击春节假期中间几天与补班日应有放假/补班说明
+const holCtx = loadApp();
+holCtx.__api.go('2026-02-18');
+ok(holCtx.__els.get('detail').innerHTML.includes('放假9天'), '点击春节假期中间日期（2026-02-18）应显示放假9天');
+holCtx.__api.go('2026-02-14');
+ok(holCtx.__els.get('detail').innerHTML.includes('调休上班日'), '点击补班日（2026-02-14）应显示调休上班日');
+
+// 年份边界：1950-2080 越界日期点击不应跳转
+holCtx.__api.go('1950-01-01');
+holCtx.__api.go('1949-12-31');
+eq(holCtx.__els.get('ys').value, 1950, '点击 1949-12-31 不应越界离开 1950 年');
+holCtx.__api.go('2080-12-31');
+holCtx.__api.go('2081-01-01');
+eq(holCtx.__els.get('ys').value, 2080, '点击 2081-01-01 不应越界离开 2080 年');
+
+// 历史联邦假日设立年份规则：六月节（2021 起）、马丁·路德·金日（1986 起）
+ok(!(usMap(2020)['2020-06-19'] || []).includes('六月节'), '2020 年不应显示美国六月节（2021 年设立）');
+ok((usMap(2021)['2021-06-19'] || []).includes('六月节'), '2021 年起应显示美国六月节');
+ok(!Object.values(usMap(1985)).flat().includes('马丁·路德·金日'), '1985 年不应显示马丁·路德·金日（1986 年起实行）');
+ok(Object.values(usMap(1986)).flat().includes('马丁·路德·金日'), '1986 年起应显示马丁·路德·金日');
+
+// 离线降级与异步恢复：无 lunar-javascript 时不抛错，公历节日与调休仍正常；异步加载后应清空缓存并隐藏警告条
+const offCtx = loadApp({}, false);
+ok(offCtx.__api.lun(D(2026, 1, 1)) === null, '离线时 lun() 应返回 null');
+ok(offCtx.__els.get('grid').innerHTML.includes('day'), '离线时月历网格应正常渲染');
+offCtx.__api.go('2026-10-01');
+ok(offCtx.__els.get('detail').innerHTML.includes('国庆节') && offCtx.__els.get('detail').innerHTML.includes('放假7天'), '离线时公历节日与调休详情应正常显示');
+vm.runInContext(lunarSrc, offCtx, { filename: 'lunar.js' });
+offCtx.__api.onLun();
+ok(offCtx.__els.get('lwarn').hidden === true, '异步加载 lunar-javascript 成功后应隐藏警告条');
+ok(offCtx.__api.lun(D(2026, 1, 1)) !== null, '异步加载 lunar-javascript 成功后应清空旧 null 缓存');
+
+// 警告条置顶 + 异步脚本 + 快捷键作用域检查
+ok(html.indexOf('id="lwarn"') < html.indexOf('id="views"'), '农历加载警告条应位于页面顶部导航前');
+ok(/<script async[^>]+lunar\.js/.test(html), 'lunar-javascript 应异步加载避免阻塞首屏');
+ok(appSrc.includes("!$('zodiac').hidden"), '键盘方向键监听应忽略星座页');
+ok(typeof api.syncDay === 'function', '应具备跨午夜日期同步函数 syncDay');
 
 // ================= 输出 =================
 console.log('');

@@ -6,13 +6,13 @@
 
 这是一个**单文件静态站点**，仓库里只有一个源文件：
 
-- `节日万年历.html` — 应用的唯一源文件，内含全部 HTML / CSS / JavaScript（约 150 行，压缩风格）
-- `check.mjs` — Node 数据校验脚本，断言节假日、调休、复活节、按月节日（唯一的自动化测试）
+- `节日万年历.html` — 应用的唯一源文件，内含全部 HTML / CSS / JavaScript（约 200 行，压缩风格）
+- `check.mjs` — Node 数据校验脚本，断言节假日、调休、复活节、按月节日与回归用例（唯一的自动化测试）
 - `README.md` — 项目说明（功能、数据来源、使用与开发）
-- `.github/workflows/pages.yml` — 推送到 `main` 自动发布到 GitHub Pages（发布前把 HTML 复制为 `index.html`）
+- `.github/workflows/pages.yml` — 推送到 `main` 先跑 `node check.mjs`，通过后自动发布到 GitHub Pages（发布前把 HTML 复制为 `index.html`）
 - `AGENTS.md` — 本文件，AI 代理的项目定义
 
-没有 `package.json`、没有构建步骤、没有测试框架、没有 CI、没有 git remote。
+没有 `package.json`、没有构建步骤、没有外部测试框架。
 
 ## Setup commands
 
@@ -27,7 +27,7 @@
 - `lunar-javascript@1.6.12` — https://cdn.jsdelivr.net/npm/lunar-javascript@1.6.12/lunar.js（农历/节气换算，核心依赖）
 - `Noto Serif SC` — Google Fonts（仅标题字形，缺失不影响功能）
 
-离线环境（或 CDN 被拦截）下 `lunar-javascript` 加载失败时，页面降级为「仅公历 + 节日」并显示顶部警告条（`#lwarn`），农历、节气、除夕不会出现。`lun()` 返回 `null` 而非抛错，所有取农历的地方都要判空。
+离线环境（或 CDN 被拦截）下 `lunar-javascript` 异步加载失败或超时时，页面不阻塞首屏，降级为「仅公历 + 节日」并在顶部显示警告条（`#lwarn`），农历、节气、除夕不会出现。`lun()` 返回 `null` 而非抛错，所有取农历的地方都要判空；加载成功后清空 `lunC` / `infoC` 缓存并重绘。
 
 ## Code style
 
