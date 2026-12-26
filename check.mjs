@@ -134,7 +134,7 @@ function makeSandbox(seed = {}) {
 }
 
 const lunarSrc = await loadLunar();
-const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,offList,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun,bestPlan,renderP};' +
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,offList,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun,bestPlan,renderP,yearStats,diffDays,shiftDate,lunarToSolar,renderY,renderC};' +
   '\n;globalThis.__yec=0;globalThis.__ye=globalThis.yearEv;globalThis.yearEv=(...a)=>{globalThis.__yec++;return globalThis.__ye.apply(globalThis,a)};';
 function loadApp(seed = {}, withLunar = true) {    // seed 模拟 localStorage，withLunar=false 模拟离线
   const c = vm.createContext(makeSandbox(seed));
@@ -397,7 +397,7 @@ eq(imgs.length, 1, '只应有 1 个内联图片');
 eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
 ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
 const fileBytes = Buffer.byteLength(html, 'utf8');
-ok(fileBytes <= 60000, `HTML 文件应 ≤ 60000 字节，实际 ${fileBytes}`);
+ok(fileBytes <= 70000, `HTML 文件应 ≤ 70000 字节，实际 ${fileBytes}`);
 const fav = html.match(/<link rel="icon" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"[^>]*>/);
 ok(!!fav, '应内联 svg favicon');
 ok((fav?.[1]?.length || 0) <= 1000, `favicon base64 应 ≤ 1000 字符，实际 ${fav?.[1]?.length}`);
@@ -585,6 +585,39 @@ eq(sf27_5?.extra, 1, '2027 春节请 5 休 15 应多赚 1 天（1/30 周六）')
 const offP = loadApp({}, false);
 offP.__api.setView('plan');
 ok(offP.__els.get('pbody').innerHTML.includes('春节') && offP.__els.get('pbody').innerHTML.includes('国庆节'), '离线时拼假视图仍应渲染法定节日名称');
+
+// ================= 15. 年历统计与日期计算器（v1.3） =================
+section('15. 年历统计与日期计算器');
+// 2026 年（平年 365 天，已收录调休）与 2028 年（闰年 366 天，未收录调休）
+const s26 = api.yearStats(2026);
+eq(s26.workD + s26.restD, 365, '2026 年工作日 + 休息日应等于 365 天');
+eq(s26.offD, 33, '2026 年法定休假应为 33 天');
+eq(s26.mkD, 6, '2026 年调休补班应为 6 天');
+eq(s26.maxR, 9, '2026 年最长连续假期应为 9 天（春节）');
+ok(s26.maxW >= 6, `2026 年因调休最长连续上班应 ≥ 6 天（实际 ${s26.maxW} 天）`);
+const s28 = api.yearStats(2028);
+eq(s28.workD + s28.restD, 366, '2028 闰年工作日 + 休息日应等于 366 天');
+eq(s28.hasOff, false, '2028 年尚未收录调休');
+
+// 日期间隔（结合调休表）
+const dfSf = api.diffDays('2026-02-14', '2026-02-23');
+eq(dfSf?.abs, 9, '2026-02-14 至 2026-02-23 应相差 9 天');
+eq(dfSf?.wk, 0, '2026-02-15 至 2026-02-23 全部春节放假，期间工作日应为 0');
+eq(dfSf?.rs, 9, '期间休息日应为 9 天');
+const dfMk = api.diffDays('2026-02-13', '2026-02-14');
+eq(dfMk?.wk, 1, '2026-02-14 为周六补班，应计入 1 个工作日');
+
+// 日期推算（自然日 + 工作日 + 越界拦截）
+eq(K(api.shiftDate('2026-01-01', 100, false)), '2026-04-11', '2026-01-01 往后 100 自然日应为 2026-04-11');
+eq(K(api.shiftDate('2026-02-13', 1, true)), '2026-02-14', '2026-02-13 往后 1 个工作日应落在周六补班日 2026-02-14');
+eq(K(api.shiftDate('2026-02-14', 1, true)), '2026-02-24', '2026-02-14 往后 1 个工作日应跳过 9 天春节落在 2026-02-24');
+eq(api.shiftDate('2026-01-01', 9999, true), null, '超过 ±5000 天的推算应安全拦截');
+
+// 农历转公历（含正常日期、闰月校验、小月三十兜底、离线降级）
+eq(K(api.lunarToSolar(2026, 1, 1, false).t), '2026-02-17', '2026 农历正月初一应转为 2026-02-17');
+eq(K(api.lunarToSolar(2025, 6, 1, true).t), '2025-07-25', '2025 闰六月初一应转为 2025-07-25');
+ok(!!api.lunarToSolar(2026, 6, 1, true).err, '2026 年无闰六月应返回错误提示');
+ok(!!offP.__api.lunarToSolar(2026, 1, 1, false).err, '离线时农历转公历应返回离线提示而非抛错');
 
 // ================= 输出 =================
 console.log('');
