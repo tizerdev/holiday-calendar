@@ -134,7 +134,7 @@ function makeSandbox(seed = {}) {
 }
 
 const lunarSrc = await loadLunar();
-const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun};' +
+const EXPORT = '\n;globalThis.__api={info,day,yearEv,easter,off,work,offList,solarCN,lunarCN,fed,nth,key,D,add,rest,md,show,lun,render,go,syncDay,setView,onLun,bestPlan,renderP};' +
   '\n;globalThis.__yec=0;globalThis.__ye=globalThis.yearEv;globalThis.yearEv=(...a)=>{globalThis.__yec++;return globalThis.__ye.apply(globalThis,a)};';
 function loadApp(seed = {}, withLunar = true) {    // seed 模拟 localStorage，withLunar=false 模拟离线
   const c = vm.createContext(makeSandbox(seed));
@@ -397,7 +397,7 @@ eq(imgs.length, 1, '只应有 1 个内联图片');
 eq(imgs[0]?.type, 'webp', '内联图片应为 webp');
 ok((imgs[0]?.len || 0) <= 20000, `内联图片 base64 应 ≤ 20000 字符，实际 ${imgs[0]?.len}`);
 const fileBytes = Buffer.byteLength(html, 'utf8');
-ok(fileBytes <= 50000, `HTML 文件应 ≤ 50000 字节，实际 ${fileBytes}`);
+ok(fileBytes <= 60000, `HTML 文件应 ≤ 60000 字节，实际 ${fileBytes}`);
 const fav = html.match(/<link rel="icon" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"[^>]*>/);
 ok(!!fav, '应内联 svg favicon');
 ok((fav?.[1]?.length || 0) <= 1000, `favicon base64 应 ≤ 1000 字符，实际 ${fav?.[1]?.length}`);
@@ -545,8 +545,46 @@ ok(offCtx.__api.lun(D(2026, 1, 1)) !== null, '异步加载 lunar-javascript 成�
 // 警告条置顶 + 异步脚本 + 快捷键作用域检查
 ok(html.indexOf('id="lwarn"') < html.indexOf('id="views"'), '农历加载警告条应位于页面顶部导航前');
 ok(/<script async[^>]+lunar\.js/.test(html), 'lunar-javascript 应异步加载避免阻塞首屏');
-ok(appSrc.includes("!$('zodiac').hidden"), '键盘方向键监听应忽略星座页');
+ok(appSrc.includes("curView!='cal'"), '键盘方向键监听应仅在日历页生效');
 ok(typeof api.syncDay === 'function', '应具备跨午夜日期同步函数 syncDay');
+
+// ================= 14. 智能拼假攻略（v1.2） =================
+section('14. 智能拼假攻略');
+const planBy = (y, name, maxL) => {
+  const p = api.offList.find(x => x.y === y && x.name === name);
+  return p ? api.bestPlan(p, maxL) : null;
+};
+// 2026 国庆：9/25-27 中秋 + 10/1-7 国庆，请 9/28-30（3天）可连休 13 天（白嫖中秋 3 天）
+const cn26 = planBy(2026, '国庆节', 3);
+eq(cn26?.lv, ['2026-09-28', '2026-09-29', '2026-09-30'], '2026 国庆请 3 天应选 9/28-9/30');
+eq(cn26?.span, 13, '2026 国庆请 3 天应连休 13 天');
+eq(cn26?.extra, 3, '2026 国庆请 3 天应多赚 3 天免费休');
+// 最多请 5 天时，2026 国庆仍应优先推荐高性价比的请 3 休 13（不浪费年假）
+eq(planBy(2026, '国庆节', 5)?.lv.length, 3, '2026 国庆 maxLeave=5 时不应浪费多余年假');
+
+// 2027 端午（6/9 周三，放假 1 天）：请 2 休 5，请 4 休 9
+const dw27_2 = planBy(2027, '端午节', 2);
+eq(dw27_2?.lv.length, 2, '2027 端午 maxLeave=2 应请 2 天');
+eq(dw27_2?.span, 5, '2027 端午请 2 天应连休 5 天');
+const dw27_4 = planBy(2027, '端午节', 4);
+eq(dw27_4?.lv, ['2027-06-07', '2027-06-08', '2027-06-10', '2027-06-11'], '2027 端午请 4 天应请 6/7-6/8 与 6/10-6/11');
+eq(dw27_4?.span, 9, '2027 端午请 4 天应连休 9 天');
+
+// 2027 劳动节（5/1-5/5，5/8 补班）：请 5/6-5/8（3 天）连休 9 天（5/1-5/9）
+const ld27 = planBy(2027, '劳动节', 3);
+eq(ld27?.lv, ['2027-05-06', '2027-05-07', '2027-05-08'], '2027 劳动节请 3 天应覆盖 5/8 补班日');
+eq(ld27?.span, 9, '2027 劳动节请 3 天应连休 9 天');
+
+// 2027 春节（2/5-2/13，1/31 与 2/14 补班）：请 4 休 13，请 5 休 15（衔接到 1/30 周六）
+eq(planBy(2027, '春节', 4)?.span, 13, '2027 春节 maxLeave=4 应连休 13 天');
+const sf27_5 = planBy(2027, '春节', 5);
+eq(sf27_5?.span, 15, '2027 春节 maxLeave=5 应衔接到 1/30 周六连休 15 天');
+eq(sf27_5?.extra, 1, '2027 春节请 5 休 15 应多赚 1 天（1/30 周六）');
+
+// 离线状态下拼假视图仍正常渲染节日名称
+const offP = loadApp({}, false);
+offP.__api.setView('plan');
+ok(offP.__els.get('pbody').innerHTML.includes('春节') && offP.__els.get('pbody').innerHTML.includes('国庆节'), '离线时拼假视图仍应渲染法定节日名称');
 
 // ================= 输出 =================
 console.log('');
